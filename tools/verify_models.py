@@ -12,6 +12,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -321,8 +322,33 @@ def main() -> int:
     )
 
     out = PROJECT_ROOT / "ml" / "artifacts" / "verification_report.json"
-    out.write_text(json.dumps({"vision": vision, "storage_risk": risk}, indent=2), encoding="utf-8")
+    # A recomputation is useful even if it disagrees, but that disagreement
+    # must not be treated as a green release gate or silently overwrite training metrics.
+    checks = [
+        ("vision test count", test.get("n"), committed_vision.get("sample_count")),
+        ("vision top-1", test.get("top1_accuracy"), committed_vision.get("top1_accuracy")),
+        ("vision top-3", test.get("top3_accuracy"), committed_vision.get("top3_accuracy")),
+        ("vision macro F1", test.get("macro_f1"), committed_vision.get("macro_f1")),
+        ("risk accuracy", risk.get("test_accuracy"), committed_risk.get("test_metrics", {}).get("accuracy")),
+        ("risk macro F1", risk.get("test_macro_f1"), committed_risk.get("test_metrics", {}).get("macro_f1")),
+    ]
+    disagreements = [
+        label for label, observed, committed in checks
+        if not isinstance(observed, (int, float))
+        or not isinstance(committed, (int, float))
+        or not math.isfinite(observed)
+        or not math.isfinite(committed)
+        or abs(observed - committed) > 0.00005
+    ]
+    out.write_text(json.dumps({
+        "vision": vision, "storage_risk": risk,
+        "integrity_status": "reconciliation_required" if disagreements else "metrics_agree",
+        "disagreements": disagreements,
+    }, indent=2), encoding="utf-8")
     print(f"\n  Wrote {out.relative_to(PROJECT_ROOT)}")
+    if disagreements:
+        print("  RECONCILIATION REQUIRED: " + ", ".join(disagreements))
+        return 1
     return 0
 
 
