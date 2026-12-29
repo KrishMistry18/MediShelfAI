@@ -56,7 +56,7 @@ MediShelf AI consists of two complementary services:
 
 ## 3. Deployment Option A — Docker Compose (Recommended for Staging & Local Demo)
 
-The repository provides [`Dockerfile`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/Dockerfile), [`Dockerfile.frontend`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/Dockerfile.frontend), and [`docker-compose.yml`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/docker-compose.yml).
+The repository provides [`Dockerfile`](../Dockerfile), [`Dockerfile.frontend`](../Dockerfile.frontend), and [`docker-compose.yml`](../docker-compose.yml).
 
 ### Execution
 
@@ -77,7 +77,7 @@ docker compose logs -f backend
 
 ## 4. Deployment Option B — Cloud Staging (Render Blueprint)
 
-The repository includes [`render.yaml`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/render.yaml) for 1-click infrastructure deployment:
+The repository includes [`render.yaml`](../render.yaml) for 1-click infrastructure deployment:
 
 1. Connect your GitHub repository to [Render](https://render.com).
 2. Create a new **Blueprint** and select `render.yaml`.
