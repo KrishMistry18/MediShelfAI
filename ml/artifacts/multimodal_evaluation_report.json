@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T14:27:41.425973+00:00",
+  "generated_at": "2026-12-29T14:55:36.306075+00:00",
   "evaluation_role": "regression_audit_reused_split",
   "reproducible_command": "python tools/evaluate_multimodal.py",
   "protocol_disclosure": "REGRESSION AUDIT ONLY (NOT an independent post-development validation set). The 50-image ml/datasets/test cohort was inspected during audit diagnostics; no thresholds were tuned against it, and folder labels contain known strength and combination-product labeling errors.",
@@ -214,7 +214,7 @@
     "identified_plus_likely_correct_ingredient": 14,
     "identified_plus_likely_rate": 0.28,
     "abstained_or_partial_or_conflict_count": 36,
-    "mean_wall_latency_ms": 6599.0
+    "mean_wall_latency_ms": 8494.6
   },
   "physical_label_audit_summary": {
     "audited_image_count": 15,
@@ -444,7 +444,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 147.6
+      "wall_ms": 196.1
     },
     {
       "file": "amoxicillin_500mg_capsule/pkg_023.jpg",
@@ -470,7 +470,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 31.0
+      "wall_ms": 43.9
     },
     {
       "file": "amoxicillin_500mg_capsule/pkg_025.jpg",
@@ -496,7 +496,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 4374.6
+      "wall_ms": 6567.3
     },
     {
       "file": "amoxicillin_500mg_capsule/pkg_027.jpg",
@@ -522,7 +522,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 22.3
+      "wall_ms": 32.6
     },
     {
       "file": "amoxicillin_500mg_capsule/pkg_028.jpg",
@@ -548,7 +548,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 7691.4
+      "wall_ms": 9784.3
     },
     {
       "file": "atorvastatin_20mg_tablet/pkg_021.jpg",
@@ -574,7 +574,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 4376.2
+      "wall_ms": 6011.5
     },
     {
       "file": "atorvastatin_20mg_tablet/pkg_023.jpg",
@@ -600,7 +600,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 4167.8
+      "wall_ms": 5209.2
     },
     {
       "file": "atorvastatin_20mg_tablet/pkg_025.jpg",
@@ -626,7 +626,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 29.2
+      "wall_ms": 87.7
     },
     {
       "file": "atorvastatin_20mg_tablet/pkg_026.jpg",
@@ -652,7 +652,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 9815.6
+      "wall_ms": 11924.8
     },
     {
       "file": "atorvastatin_20mg_tablet/pkg_028.jpg",
@@ -678,7 +678,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 27.2
+      "wall_ms": 35.0
     },
     {
       "file": "cetirizine_10mg_tablet/pkg_026.jpg",
@@ -704,7 +704,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 16179.9
+      "wall_ms": 21394.8
     },
     {
       "file": "cetirizine_10mg_tablet/pkg_027.jpg",
@@ -730,7 +730,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 8327.0
+      "wall_ms": 10900.6
     },
     {
       "file": "cetirizine_10mg_tablet/pkg_028.jpg",
@@ -756,7 +756,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 15777.4
+      "wall_ms": 21678.5
     },
     {
       "file": "cetirizine_10mg_tablet/pkg_029.jpg",
@@ -782,7 +782,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 18610.4
+      "wall_ms": 25181.6
     },
     {
       "file": "cetirizine_10mg_tablet/pkg_030.jpg",
@@ -808,7 +808,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 9160.1
+      "wall_ms": 12145.7
     },
     {
       "file": "ciprofloxacin_500mg_tablet/pkg_023.jpg",
@@ -834,7 +834,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 4754.4
+      "wall_ms": 6853.1
     },
     {
       "file": "ciprofloxacin_500mg_tablet/pkg_024.jpg",
@@ -860,7 +860,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 4516.1
+      "wall_ms": 6826.0
     },
     {
       "file": "ciprofloxacin_500mg_tablet/pkg_025.jpg",
@@ -886,7 +886,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 5269.5
+      "wall_ms": 7640.0
     },
     {
       "file": "ciprofloxacin_500mg_tablet/pkg_027.jpg",
@@ -912,7 +912,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 5849.5
+      "wall_ms": 9021.4
     },
     {
       "file": "ciprofloxacin_500mg_tablet/pkg_030.jpg",
@@ -938,7 +938,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 6914.3
+      "wall_ms": 10191.3
     },
     {
       "file": "humulin_r_100u_vial/pkg_010.jpg",
@@ -964,7 +964,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 25.1
+      "wall_ms": 42.4
     },
     {
       "file": "humulin_r_100u_vial/pkg_021.jpg",
@@ -994,7 +994,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 444.4
+      "wall_ms": 676.9
     },
     {
       "file": "humulin_r_100u_vial/pkg_022.jpg",
@@ -1024,7 +1024,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 284.1
+      "wall_ms": 767.8
     },
     {
       "file": "humulin_r_100u_vial/pkg_029.jpg",
@@ -1050,7 +1050,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 10004.2
+      "wall_ms": 14147.5
     },
     {
       "file": "humulin_r_100u_vial/pkg_030.jpg",
@@ -1076,7 +1076,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 205.1
+      "wall_ms": 339.9
     },
     {
       "file": "ibuprofen_400mg_tablet/pkg_022.jpg",
@@ -1102,7 +1102,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 19364.6
+      "wall_ms": 25763.7
     },
     {
       "file": "ibuprofen_400mg_tablet/pkg_024.jpg",
@@ -1128,7 +1128,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 16082.3
+      "wall_ms": 20532.1
     },
     {
       "file": "ibuprofen_400mg_tablet/pkg_025.jpg",
@@ -1154,7 +1154,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 1076.4
+      "wall_ms": 1634.3
     },
     {
       "file": "ibuprofen_400mg_tablet/pkg_026.jpg",
@@ -1180,7 +1180,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 63.4
+      "wall_ms": 87.4
     },
     {
       "file": "ibuprofen_400mg_tablet/pkg_029.jpg",
@@ -1208,7 +1208,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 15496.2
+      "wall_ms": 24020.0
     },
     {
       "file": "losartan_50mg_tablet/pkg_013.jpg",
@@ -1234,7 +1234,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 5758.9
+      "wall_ms": 8172.1
     },
     {
       "file": "losartan_50mg_tablet/pkg_025.jpg",
@@ -1260,7 +1260,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 3879.9
+      "wall_ms": 5021.7
     },
     {
       "file": "losartan_50mg_tablet/pkg_026.jpg",
@@ -1286,7 +1286,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 31.1
+      "wall_ms": 41.5
     },
     {
       "file": "losartan_50mg_tablet/pkg_029.jpg",
@@ -1312,7 +1312,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 31.4
+      "wall_ms": 36.4
     },
     {
       "file": "losartan_50mg_tablet/pkg_030.jpg",
@@ -1338,7 +1338,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 40.3
+      "wall_ms": 36.4
     },
     {
       "file": "metformin_500mg_tablet/pkg_022.jpg",
@@ -1364,7 +1364,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 5540.4
+      "wall_ms": 7651.6
     },
     {
       "file": "metformin_500mg_tablet/pkg_023.jpg",
@@ -1390,7 +1390,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 4698.7
+      "wall_ms": 6386.4
     },
     {
       "file": "metformin_500mg_tablet/pkg_026.jpg",
@@ -1416,7 +1416,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 4466.5
+      "wall_ms": 5476.7
     },
     {
       "file": "metformin_500mg_tablet/pkg_029.jpg",
@@ -1442,7 +1442,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 36.1
+      "wall_ms": 41.2
     },
     {
       "file": "metformin_500mg_tablet/pkg_030.jpg",
@@ -1468,7 +1468,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 6748.4
+      "wall_ms": 8658.3
     },
     {
       "file": "omeprazole_20mg_capsule/pkg_023.jpg",
@@ -1494,7 +1494,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 55.5
+      "wall_ms": 59.7
     },
     {
       "file": "omeprazole_20mg_capsule/pkg_024.jpg",
@@ -1520,7 +1520,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 32234.5
+      "wall_ms": 32293.9
     },
     {
       "file": "omeprazole_20mg_capsule/pkg_027.jpg",
@@ -1549,7 +1549,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 1278.6
+      "wall_ms": 1590.2
     },
     {
       "file": "omeprazole_20mg_capsule/pkg_028.jpg",
@@ -1575,7 +1575,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": true,
       "exact_product_match_physical": true,
-      "wall_ms": 8600.6
+      "wall_ms": 10651.7
     },
     {
       "file": "omeprazole_20mg_capsule/pkg_029.jpg",
@@ -1601,7 +1601,7 @@
       "physical_label_audited": true,
       "folder_label_accurate": false,
       "exact_product_match_physical": true,
-      "wall_ms": 5489.3
+      "wall_ms": 6521.0
     },
     {
       "file": "paracetamol_500mg_tablet/pkg_024.jpg",
@@ -1627,7 +1627,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 22923.6
+      "wall_ms": 27157.8
     },
     {
       "file": "paracetamol_500mg_tablet/pkg_026.jpg",
@@ -1653,7 +1653,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 15839.0
+      "wall_ms": 18240.8
     },
     {
       "file": "paracetamol_500mg_tablet/pkg_027.jpg",
@@ -1679,7 +1679,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 13850.8
+      "wall_ms": 15159.8
     },
     {
       "file": "paracetamol_500mg_tablet/pkg_029.jpg",
@@ -1705,7 +1705,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 30.7
+      "wall_ms": 30.0
     },
     {
       "file": "paracetamol_500mg_tablet/pkg_030.jpg",
@@ -1734,7 +1734,7 @@
       "physical_label_audited": false,
       "folder_label_accurate": null,
       "exact_product_match_physical": null,
-      "wall_ms": 9326.5
+      "wall_ms": 11764.1
     }
   ]
 }

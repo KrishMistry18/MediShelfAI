@@ -565,6 +565,12 @@ function ReconciledEvidenceCanvas({
         .join(", ");
       return `Ingredient-only match (exact product not verified): Missing ${missing || "required packaging attributes"}. Verify strength, dosage form, and release profile on the physical label.`;
     }
+    if (status === "PARTIAL_MATCH" && result.match_level === "INSUFFICIENT") {
+      const missing = (result.missing_exact_fields ?? [])
+        .map((f) => f.replace(/_/g, " "))
+        .join(", ");
+      return `Insufficient product evidence: Catalog or packaging data is missing or unnormalizable for ${missing || "required attributes"}. Manual verification required.`;
+    }
     if (status === "PARTIAL_MATCH") {
       return "Partial match: medicine entity identified, but exact strength, dosage form, or release profile requires physical label verification.";
     }

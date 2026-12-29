@@ -28,29 +28,59 @@ def normalize_strength(s: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+_INVALID_DOSAGE_FORM_PLACEHOLDERS = {
+    "",
+    "standard",
+    "unknown",
+    "unspecified",
+    "not specified",
+    "not applicable",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "varies",
+    "tbd",
+    "other",
+    "misc",
+    "miscellaneous",
+    "see label",
+    "not available",
+    "unavailable",
+    "-",
+    "--",
+}
+
+
 def normalize_dosage_form(f: Optional[str]) -> Optional[str]:
     """
     Normalizes pharmaceutical dosage forms for robust categorical comparison:
-    - 'Tablet', 'Tablets', 'tab', 'Film-coated tablet' -> 'tablet'
+    - 'Tablet', 'Tablets', 'tab', 'Film-coated tablet', 'caplet' -> 'tablet'
     - 'Capsule', 'Capsules', 'cap', 'Delayed-Release Capsule' -> 'capsule'
     - 'Oral Suspension', 'Suspension' -> 'suspension'
     - 'Subcutaneous Injection', 'Injection', 'Vial' -> 'injection'
     - 'Inhalation Aerosol', 'Inhaler' -> 'inhaler'
     - 'Nasal Spray Suspension', 'Nasal Spray' -> 'nasal spray'
-    - 'Solution', 'Syrup' -> 'solution'
-    - 'Topical', 'Cream', 'Ointment' -> 'topical'
+    - 'Solution', 'Syrup', 'Elixir' -> 'solution'
+    - 'Topical', 'Cream', 'Ointment', 'Gel', 'Lotion' -> 'topical'
+    - 'Patch', 'Suppository', 'Powder', 'Granule', 'Drops', 'Lozenge', 'Emulsion'
+    Returns None for empty, placeholder, or unrecognized/unnormalizable values.
     Does NOT equate incompatible dosage forms (e.g. 'tablet' != 'suspension').
     """
     if not f:
         return None
     form = f.lower().strip()
+    if form in _INVALID_DOSAGE_FORM_PLACEHOLDERS:
+        return None
     if "tablet" in form or re.search(r"\btabs?\b", form) or "caplet" in form:
         return "tablet"
     if "capsule" in form or re.search(r"\bcaps?\b", form):
         return "capsule"
+    if "nasal" in form and "spray" in form:
+        return "nasal spray"
     if "suspension" in form:
         return "suspension"
-    if "injection" in form or "vial" in form or "subcutaneous" in form:
+    if "injection" in form or "vial" in form or "subcutaneous" in form or "prefilled pen" in form:
         return "injection"
     if "inhal" in form or "aerosol" in form:
         return "inhaler"
@@ -58,9 +88,23 @@ def normalize_dosage_form(f: Optional[str]) -> Optional[str]:
         return "nasal spray"
     if "solution" in form or "syrup" in form or "elixir" in form:
         return "solution"
-    if "cream" in form or "ointment" in form or "gel" in form:
+    if "cream" in form or "ointment" in form or "gel" in form or "lotion" in form or "topical" in form:
         return "topical"
-    return form
+    if "suppositor" in form:
+        return "suppository"
+    if "patch" in form or "transdermal" in form:
+        return "patch"
+    if "powder" in form:
+        return "powder"
+    if "granule" in form:
+        return "granule"
+    if "drop" in form or "ophthalmic" in form or "otic" in form:
+        return "drops"
+    if "lozenge" in form or "troche" in form:
+        return "lozenge"
+    if "emulsion" in form:
+        return "emulsion"
+    return None
 
 
 def compute_cv_ocr_fusion(
@@ -279,16 +323,9 @@ def compute_cv_ocr_fusion(
         is_exact = exact_eval["is_exact"]
         exact_reasons = exact_eval["reasons"]
         rel_check = exact_eval["field_checks"].get("release_profile")
-
-        # Check strength alignment if present
-        cand_strength_match = False
-        if ocr_strength and top_cand.strength:
-            cand_strength_match = normalize_strength(ocr_strength) == normalize_strength(top_cand.strength)
-
-        # Check dosage form alignment if present
-        cand_df_match = None
-        if ocr_df_val and top_cand.dosage_form:
-            cand_df_match = normalize_dosage_form(ocr_df_val) == normalize_dosage_form(top_cand.dosage_form)
+        cand_strength_match = bool(exact_eval["field_checks"].get("strength"))
+        df_check = exact_eval["field_checks"].get("dosage_form")
+        cand_df_match = bool(df_check) if df_check is not None else None
 
         if is_exact:
             reasons.append(
@@ -321,7 +358,12 @@ def compute_cv_ocr_fusion(
                 },
             )
         else:
-            label = "Ingredient-only match (exact product unverified)" if exact_eval["match_level"] == "INGREDIENT_ONLY" else "Partial formulation match"
+            if exact_eval["match_level"] == "INGREDIENT_ONLY":
+                label = "Ingredient-only match (exact product unverified)"
+            elif exact_eval["match_level"] == "INSUFFICIENT":
+                label = "Insufficient product evidence"
+            else:
+                label = "Partial formulation match"
             for r in exact_reasons:
                 reasons.append(f"{label}: {r}.")
             return FusionAssessment(

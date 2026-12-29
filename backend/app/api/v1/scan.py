@@ -327,8 +327,17 @@ async def scan_medicine(
                     f"Ingredient-only match (exact product not verified): Active ingredient(s) match '{resolved.medicine_name}', "
                     f"but packaging evidence is missing {missing_str} ({'; '.join(exact_reasons)}). Manual verification required."
                 )
+            elif match_level == "INSUFFICIENT":
+                product_status = "PARTIAL_MATCH"
+                final_recognized = False
+                final_is_confident = False
+                missing_str = ", ".join(f.replace("_", " ") for f in missing_exact_fields)
+                message = (
+                    f"Insufficient evidence for exact product verification on '{resolved.medicine_name}': "
+                    f"missing or unnormalizable {missing_str} ({'; '.join(exact_reasons)}). Manual verification required."
+                )
             else:
-                # Conflicting or insufficient active-ingredient / formulation evidence
+                # Conflicting active-ingredient / formulation evidence
                 product_status = "PARTIAL_MATCH"
                 final_recognized = False
                 final_is_confident = False
@@ -391,7 +400,13 @@ async def scan_medicine(
             final_recognized = False
             final_is_confident = False
             detail = f" ({'; '.join(exact_reasons)})" if exact_reasons else ""
-            prefix = "Ingredient-only match" if match_level == "INGREDIENT_ONLY" else "Partial identification"
+            prefix = (
+                "Ingredient-only match"
+                if match_level == "INGREDIENT_ONLY"
+                else "Insufficient evidence"
+                if match_level == "INSUFFICIENT"
+                else "Partial identification"
+            )
             message = (
                 f"{prefix}: Visual model suggested '{matched_medicine.medicine_name}' ({top_conf * 100:.1f}%). "
                 f"Packaging text could not independently verify exact product identity{detail}. Storage parameters retrieved from {matched_medicine.source}."

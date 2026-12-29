@@ -236,3 +236,174 @@ def test_fusion_treats_ingredient_only_match_as_partial():
     )
     assert assessment.identification_status == "PARTIAL"
     assert any("ingredient-only" in r.lower() for r in assessment.reasons)
+
+
+def test_missing_or_invalid_catalog_strength_never_verifies_exact_product():
+    for bad_strength in (None, "", "   ", "Standard", "unknown", "N/A", "unspecified", "see label", "varies"):
+        cand = {
+            "medicine_name": "Example Drug Oral Tablet",
+            "generic_name": "Example Drug",
+            "strength": bad_strength,
+            "dosage_form": "Tablet",
+            "active_ingredients": ["example drug"],
+        }
+        ev = evaluate_exact_product_evidence(
+            candidate=cand,
+            extracted_ingredients=["example drug"],
+            extracted_strength="500 mg",
+            extracted_dosage_form="Tablet",
+            require_ingredient_evidence=True,
+            require_full_product_evidence=True,
+        )
+        assert ev["is_exact"] is False, f"Catalog strength {bad_strength!r} must not pass"
+        assert ev["match_level"] == "INSUFFICIENT"
+        assert "strength" in ev["missing_fields"]
+        assert ev["field_checks"]["strength"] is False
+        assert ev["field_status"]["strength"] == "missing_or_invalid_catalog"
+
+
+def test_missing_or_invalid_catalog_dosage_form_never_verifies_exact_product():
+    for bad_form in (None, "", "   ", "Standard", "unknown", "N/A", "unspecified", "mystery_form", "other"):
+        cand = {
+            "medicine_name": "Example Drug 500 MG",
+            "generic_name": "Example Drug",
+            "strength": "500 mg",
+            "dosage_form": bad_form,
+            "active_ingredients": ["example drug"],
+        }
+        ev = evaluate_exact_product_evidence(
+            candidate=cand,
+            extracted_ingredients=["example drug"],
+            extracted_strength="500 mg",
+            extracted_dosage_form="Tablet",
+            require_ingredient_evidence=True,
+            require_full_product_evidence=True,
+        )
+        assert ev["is_exact"] is False, f"Catalog dosage form {bad_form!r} must not pass"
+        assert ev["match_level"] == "INSUFFICIENT"
+        assert "dosage_form" in ev["missing_fields"]
+        assert ev["field_checks"]["dosage_form"] is False
+        assert ev["field_status"]["dosage_form"] == "missing_or_invalid_catalog"
+
+
+def test_unnormalizable_packaging_strength_returns_ingredient_only():
+    cand = {
+        "medicine_name": "Example Drug 500 MG Oral Tablet",
+        "generic_name": "Example Drug",
+        "strength": "500 mg",
+        "dosage_form": "Tablet",
+        "active_ingredients": ["example drug"],
+    }
+    ev = evaluate_exact_product_evidence(
+        candidate=cand,
+        extracted_ingredients=["example drug"],
+        extracted_strength="see label",
+        extracted_dosage_form="Tablet",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev["is_exact"] is False
+    assert ev["match_level"] == "INGREDIENT_ONLY"
+    assert ev["missing_fields"] == ["strength"]
+    assert ev["field_status"]["strength"] == "missing_packaging"
+
+
+def test_missing_catalog_attributes_conflicting_with_valid_checks():
+    cand = {
+        "medicine_name": "Example Drug 500 MG Oral Tablet",
+        "generic_name": "Example Drug",
+        "strength": "unknown",
+        "dosage_form": "Tablet",
+        "active_ingredients": ["example drug"],
+    }
+    # Conflicting dosage form takes precedence over missing catalog strength
+    ev = evaluate_exact_product_evidence(
+        candidate=cand,
+        extracted_ingredients=["example drug"],
+        extracted_strength="500 mg",
+        extracted_dosage_form="Capsule",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev["is_exact"] is False
+    assert ev["match_level"] == "CONFLICTING"
+    assert ev["field_status"]["dosage_form"] == "conflicting"
+    assert ev["field_status"]["strength"] == "missing_or_invalid_catalog"
+
+
+def test_inapplicable_release_profile_allows_exact_ir_product():
+    cand = {
+        "medicine_name": "Example Drug 500 MG Oral Tablet",
+        "generic_name": "Example Drug",
+        "strength": "500 mg",
+        "dosage_form": "Tablet",
+        "active_ingredients": ["example drug"],
+    }
+    ev = evaluate_exact_product_evidence(
+        candidate=cand,
+        extracted_ingredients=["example drug"],
+        extracted_strength="500 mg",
+        extracted_dosage_form="Tablet",
+        extracted_release_type=None,
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev["is_exact"] is True
+    assert ev["match_level"] == "EXACT_PRODUCT"
+    assert ev["missing_fields"] == []
+    assert ev["inapplicable_fields"] == ["release_profile"]
+    assert ev["field_checks"]["release_profile"] is None
+    assert ev["field_status"]["release_profile"] == "not_applicable"
+
+
+def test_fusion_rejects_placeholder_catalog_strength_and_form():
+    cand = CandidateMatch(
+        medicine_id="SYN-BAD-CAT",
+        medicine_name="Examplecillin Oral Product",
+        generic_name="Examplecillin",
+        strength="Standard",
+        dosage_form="unknown",
+        active_ingredients=["examplecillin"],
+        similarity_score=0.95,
+        matched_token="Examplecillin",
+    )
+    fields = StructuredFields(
+        medicine_name=ExtractedField(value="Examplecillin"),
+        generic_name=ExtractedField(value="Examplecillin"),
+        strength=ExtractedField(value="500 mg"),
+        dosage_form=ExtractedField(value="Capsule"),
+    )
+    assessment = compute_cv_ocr_fusion(
+        cv_class="paracetamol_500mg_tablet",
+        cv_confidence=0.30,
+        cv_threshold=0.60,
+        ocr_fields=fields,
+        candidate_matches=[cand],
+        matched_medicine=None,
+    )
+    assert assessment.identification_status == "PARTIAL"
+    assert assessment.evidence_checklist["strength_matched"] is False
+    assert assessment.evidence_checklist["dosage_form_matched"] is False
+    assert any("insufficient product evidence" in r.lower() for r in assessment.reasons)
+
+
+def test_catalog_missing_active_ingredients_returns_insufficient():
+    cand = {
+        "medicine_name": "",
+        "generic_name": "",
+        "strength": "500 mg",
+        "dosage_form": "Tablet",
+        "active_ingredients": [],
+    }
+    ev = evaluate_exact_product_evidence(
+        candidate=cand,
+        extracted_ingredients=["example drug"],
+        extracted_strength="500 mg",
+        extracted_dosage_form="Tablet",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev["is_exact"] is False
+    assert ev["match_level"] == "INSUFFICIENT"
+    assert "active_ingredients" in ev["missing_fields"]
+    assert ev["field_status"]["active_ingredients"] == "missing_or_invalid_catalog"

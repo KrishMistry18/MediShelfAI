@@ -121,7 +121,7 @@ Measured live via `ml/artifacts/multimodal_evaluation_report.json`:
 | Ingredient-Only Safeguard  | Downgraded to `PARTIAL_MATCH`                 |        **1 scan**         | `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR`)  |
 | Safety                     | Abstention Rate (`PARTIAL`+`CONFLICT`+`UNKN`) |     **72.0% (36/50)**     | `(17 + 5 + 14) / 50`                                             |
 | Safety                     | False ID Rate (`Wrong ID / N`)                |      **0.0% (0/50)**      | `0 wrong / 50` (`FDR = 0/14`)                                    |
-| Latency                    | Mean CPU Wall Time per Scan                   |           6.6 s           | `sum(wall_ms) / 50` (CPU EasyOCR, uncontended)                   |
+| Latency                    | Mean CPU Wall Time per Scan                   |           8.5 s           | `sum(wall_ms) / 50` (CPU EasyOCR, uncontended)                   |
 
 _Progression:_ Pre-safeguards yielded `17` `IDENTIFIED` (`15` right, `2` wrong) + `1` wrong `LIKELY_MATCH`. Adding general ingredient-grounding, stopword, and conflict safeguards (`433a477`) yielded `15/15` ingredient-level `IDENTIFIED` (`0` false IDs). Requiring full exact-product evidence (active ingredient(s), strength, base dosage form, and applicable modified-release profile) then moved `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR` in OCR text) to `PARTIAL_MATCH` (`match_level="INGREDIENT_ONLY"`), producing `14/14` verified exact-product identifications.
 
