@@ -19,6 +19,7 @@ from app.schemas.models import (
     VisionModelInfo,
 )
 from ml.inference.classifier import CONFIDENCE_THRESHOLD
+from app.api.v1.metric_integrity import vision_metrics_for_display
 
 logger = logging.getLogger("medishelf.models")
 
@@ -58,9 +59,17 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _safe_vision_metrics() -> dict:
+    return vision_metrics_for_display(
+        _read_json(VISION_TEST_METRICS) or {},
+        _read_json(VERIFICATION_REPORT),
+        _read_json(ARTIFACTS / "metrics" / "confusion_matrix.json"),
+    )
+
+
 def _build_vision_info() -> VisionModelInfo:
     metadata = _read_json(VISION_METADATA)
-    test_metrics = _read_json(VISION_TEST_METRICS) or {}
+    test_metrics = _safe_vision_metrics()
 
     if metadata is None:
         return VisionModelInfo(available=False)
@@ -119,6 +128,9 @@ def _build_limitations(vision: VisionModelInfo, risk: StorageRiskModelInfo) -> l
     """Caveats derived from the artifacts themselves, not hand-written claims."""
     notes: list[str] = []
 
+    if vision.test_metrics.get("integrity_status") == "unverified":
+        notes.append("Vision benchmark artifacts conflict or are incomplete. Accuracy is withheld pending reconciliation and a fresh checkpoint evaluation.")
+        notes.extend(vision.test_metrics.get("integrity_issues", []))
     sample_count = vision.test_metrics.get("sample_count")
     if sample_count and vision.class_count:
         per_class = sample_count / vision.class_count
@@ -142,7 +154,7 @@ def _build_limitations(vision: VisionModelInfo, risk: StorageRiskModelInfo) -> l
         if final_train_acc is not None:
             notes.append(
                 f"Training accuracy reached {final_train_acc * 100:.0f}% against a best validation accuracy of "
-                f"{vision.best_val_accuracy * 100:.0f}%. The classifier is data-starved rather than overfitted; "
+                f"{vision.best_val_accuracy * 100:.0f}%. The training/validation gap warrants independent evaluation; "
                 "more images per class is the fix, not more epochs."
             )
 
@@ -222,12 +234,10 @@ def get_models_status() -> Dict[str, Any]:
     summary="Detailed benchmark metrics for visual packaging classifier",
 )
 def get_vision_metrics() -> Dict[str, Any]:
-    test_metrics = _read_json(VISION_TEST_METRICS) or {}
+    test_metrics = _safe_vision_metrics()
     metadata = _read_json(VISION_METADATA) or {}
-    confusion_path = ARTIFACTS / "metrics" / "confusion_matrix.json"
-    confusion = _read_json(confusion_path) or {}
 
-    sample_count = test_metrics.get("sample_count", 0)
+    sample_count = test_metrics.get("sample_count")
     return {
         "model_name": metadata.get("model_name", "Medicine Packaging Classifier"),
         "architecture": metadata.get("architecture", "MobileNetV3-Small"),
@@ -237,7 +247,9 @@ def get_vision_metrics() -> Dict[str, Any]:
         "sample_count": sample_count,
         "class_count": metadata.get("class_count", 10),
         "per_class": test_metrics.get("per_class", {}),
-        "confusion_matrix": confusion.get("matrix", test_metrics.get("confusion_matrix", [])),
+        "confusion_matrix": test_metrics.get("confusion_matrix", []),
+        "integrity_status": test_metrics.get("integrity_status"),
+        "integrity_issues": test_metrics.get("integrity_issues", []),
         "classes": metadata.get("class_names", []),
         "sample_size_limitation_warning": (
             f"The evaluation test split contains only {sample_count} samples across {metadata.get('class_count', 10)} classes. "
@@ -282,6 +294,8 @@ def get_datasets_info() -> Dict[str, Any]:
     manifest = _read_json(manifest_path) or {}
     risk_train = _read_json(RISK_TRAINING) or {}
     vision_meta = _read_json(VISION_METADATA) or {}
+    saved_vision = (_read_json(VERIFICATION_REPORT) or {}).get("vision", {})
+    saved_splits = {key: (saved_vision.get(key) or {}).get("n") for key in ("train", "val", "test")}
 
     return {
         "medicine_knowledge_catalogue": {
@@ -301,9 +315,10 @@ def get_datasets_info() -> Dict[str, Any]:
         "computer_vision_dataset": {
             "model_architecture": vision_meta.get("architecture", "MobileNetV3-Small"),
             "class_count": vision_meta.get("class_count", 10),
-            "test_sample_count": (_read_json(VISION_TEST_METRICS) or {}).get("sample_count", 30),
-            "total_images": 200,
-            "splits": {"train": 140, "val": 30, "test": 30},
+            "test_sample_count": saved_splits["test"],
+            "total_images": (saved_vision.get("raw") or {}).get("n"),
+            "splits": saved_splits,
+            "sample_counts_source": "Saved verification report, not a fresh dataset scan",
             "classes": vision_meta.get("class_names", []),
             "is_synthetic": False,
         },
