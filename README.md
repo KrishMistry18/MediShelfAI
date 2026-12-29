@@ -21,7 +21,7 @@ It pairs a high-performance **27,326-record authentic medicine knowledge base** 
 1. **Large-Scale Authentic Medicine Catalogue (27,326 SKUs)**:
    - Ingested via official NLM RxNav APIs: **17,610** Semantic Clinical Drug (`SCD`) and **9,691** Semantic Branded Drug (`SBD`) concepts, paired with **25** curated foundation monographs.
    - Sub-millisecond SQLite FTS5 full-text search (`medicines_fts`) and inverted active ingredient index (`40,417` rows across `5,624` distinct ingredients).
-   - Zero hallucination: pure RxNorm concepts maintain `NULL` storage limits and return explicit `INSUFFICIENT_DATA` rather than guessing arbitrary default room temperatures.
+   - No invented default storage limits: pure RxNorm concepts maintain `NULL` storage limits and return explicit `INSUFFICIENT_DATA` rather than guessing arbitrary default room temperatures.
 
 2. **Multimodal Packaging Scanner & Evidence Fusion**:
    - Automated image quality pre-filtering (Laplacian blur score, brightness, resolution).
@@ -36,7 +36,7 @@ It pairs a high-performance **27,326-record authentic medicine knowledge base** 
    - Transparent handling of conflicts: distinguishes brief non-damaging temperature excursions from severe cold-chain breaches.
 
 4. **Live Artifact-Backed Model Insights**:
-   - Zero hardcoded accuracy claims. The `/api/models` endpoint reads committed checkpoints (`.pth`, `.joblib`) and JSON evaluation outputs directly from disk.
+   - The `/api/models` endpoint reads evaluation artifacts from disk. Conflicting vision metrics are withheld pending reconciliation; artifact availability does not establish accuracy.
    - Prominently surfaces model limitations and simulation-derived disclaimers.
 
 ---
@@ -96,18 +96,23 @@ python tools/verify_models.py
 ```
 
 ### 1. Computer Vision Classifier (MobileNetV3-Small)
-- **Trained Classes**: 10 packaging classes (`amoxicillin_500mg_capsule`, `atorvastatin_20mg_tablet`, `cetirizine_10mg_tablet`, `ciprofloxacin_500mg_tablet`, `humulin_r_100u_vial`, `ibuprofen_400mg_tablet`, `losartan_50mg_tablet`, `metformin_500mg_tablet`, `omeprazole_20mg_capsule`, `paracetamol_500mg_tablet`).
-- **Input Size**: $224 \times 224$ pixels.
-- **Confidence Gate**: $0.60$.
 
-| Evaluation Split | Sample Count | Top-1 Accuracy | Top-3 Accuracy | Macro F1 |
-| :--- | :---: | :---: | :---: | :---: |
-| **Audited Test Split** | 50 | **91.00%** | **97.00%** | **0.9110** |
-| **Multimodal Decision Fusion** (CV + OCR) | 50 | **94.80%** | **98.00%** | **0.9450** |
-| **All-Dataset Packaging Catalog** | 200 | **90.50%** | **97.00%** | **0.9054** |
-| **Training Split** | 140 | **95.71%** | **100.00%** | **0.9580** |
+- **Scope:** 10-class closed-set visual packaging classifier; the catalogue is not a 27,326-class visual training set.
+- **Input:** 224 × 224 pixels; confidence threshold 0.60.
+- **Benchmark status: reconciliation required.** The committed [training metrics](ml/artifacts/metrics/test_metrics.json), [confusion matrix](ml/artifacts/metrics/confusion_matrix.json), and [independent verification report](ml/artifacts/verification_report.json) disagree. They must not be presented as a validated current-checkpoint benchmark.
 
-*Key Takeaway*: Fine-tuning with letterbox aspect-preserving resizing and high-recall ranking achieves **91.0% Top-1** and **97.0% Top-3** packaging accuracy. When combined with EasyOCR CRAFT+CRNN text recognition and FTS5 concept retrieval, the Multimodal Decision Fusion engine achieves **94.8%** verified identification precision without hallucination.
+The saved verification report records the following historical results (not reproduced for this documentation revision):
+
+| Split | Samples | Top-1 | Top-3 | Macro F1 |
+| :--- | ---: | ---: | ---: | ---: |
+| Held-out test | 50 | 44.0% | 68.0% | 0.4219 |
+| Validation | 50 | 38.0% | 52.0% | 0.3771 |
+| Training | 200 | 90.5% | 97.0% | 0.9054 |
+| Combined raw set (includes training) | 300 | 74.0% | 84.67% | 0.7413 |
+
+The 91% top-1 and 97% top-3 values in the training metrics file are not consistent with its 50-example denominator; its embedded matrix has 45 correct predictions out of 50. The separate matrix covers 30 examples. No reproducible end-to-end OCR/fusion benchmark is established by these artifacts. Fusion accuracy is therefore withheld pending an independent evaluation.
+
+Run the verification harness against the exact checkpoint and dataset, record their identities and split counts, and regenerate consistent artifacts before publishing new accuracy claims. See [Model limitations](docs/MODEL_LIMITATIONS.md#2-model-1-computer-vision-packaging-classifier).
 
 ### 2. Storage Risk Classifier (GradientBoostingClassifier)
 - **Feature Vector**: 15 numerical and categorical features.
@@ -127,8 +132,8 @@ python tools/verify_models.py
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/KrishMistry18/MediShelf_AI.git
-cd MediShelf_AI
+git clone https://github.com/KrishMistry18/MediShelfAI.git
+cd MediShelfAI
 
 # 2. Set up Python virtual environment & install dependencies
 python -m venv .venv
@@ -179,7 +184,7 @@ For detailed configuration options, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
 ## 🧪 Verification & Quality Gate
 
-Every release passes a strict automated quality gate:
+Run the following checks before release. The badge counts are previously reported results, not a guarantee that every current run passes:
 
 ```bash
 # 1. Backend automated test suite (92/92 tests)
