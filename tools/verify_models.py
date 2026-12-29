@@ -131,16 +131,16 @@ def verify_vision() -> dict:
     print(f"  threshold  : {clf.threshold}")
 
     results = {
-        "test": evaluate_split(clf, TEST_DIR, "test split (held out, 3 img/class, n=30)"),
-        "val": evaluate_split(clf, VAL_DIR, "val split (held out for tuning, 3 img/class, n=30)"),
-        "train": evaluate_split(clf, TRAIN_DIR, "train split (seen during fitting, 14 img/class, n=140)"),
-        "raw": evaluate_split(clf, RAW_DIR, "full raw dataset (all-dataset descriptive, includes train, n=200)"),
+        "test": evaluate_split(clf, TEST_DIR, "test split (held out)"),
+        "val": evaluate_split(clf, VAL_DIR, "validation split (held out for tuning)"),
+        "train": evaluate_split(clf, TRAIN_DIR, "training split (seen during fitting)"),
+        "raw": evaluate_split(clf, RAW_DIR, "full raw dataset (descriptive, includes training)"),
     }
 
     raw = results.get("raw") or {}
     if raw:
         print("\n  Prediction distribution over the full raw dataset")
-        print("  (a healthy 10-class model should be near 10 per class)")
+        print("  (distribution is descriptive, not a performance criterion)")
         for name in sorted(clf.class_names):
             count = raw["predicted_distribution"].get(name, 0)
             bar = "#" * count
@@ -310,7 +310,7 @@ def main() -> int:
     )
     raw = vision.get("raw", {})
     if raw:
-        print(f"    top-1 over all 200 raw images (all-dataset descriptive, includes train): {raw['top1_accuracy']:.4f}")
+        print(f"    top-1 over all raw images (descriptive, includes training): {raw['top1_accuracy']:.4f}")
 
     print("\n  Storage-risk classifier, held-out test split")
     print(
