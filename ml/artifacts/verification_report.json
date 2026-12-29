@@ -1,13 +1,21 @@
 {
+  "generated_at": "2026-12-29T13:30:23.154037+00:00",
   "vision": {
     "test": {
       "n": 50,
       "top1_accuracy": 0.44,
+      "top1_hits": 22,
       "top3_accuracy": 0.68,
+      "top3_hits": 34,
+      "macro_precision": 0.4688,
+      "macro_recall": 0.44,
       "macro_f1": 0.4219,
+      "weighted_precision": 0.4688,
+      "weighted_recall": 0.44,
+      "weighted_f1": 0.4219,
       "mean_confidence": 0.6943,
       "below_threshold": 18,
-      "mean_latency_ms": 48.57,
+      "mean_latency_ms": 106.65,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 8,
         "atorvastatin_20mg_tablet": 5,
@@ -19,16 +27,219 @@
         "humulin_r_100u_vial": 4,
         "omeprazole_20mg_capsule": 2,
         "metformin_500mg_tablet": 2
-      }
+      },
+      "per_class": {
+        "amoxicillin_500mg_capsule": {
+          "precision": 0.5,
+          "recall": 0.8,
+          "f1-score": 0.6154,
+          "support": 5
+        },
+        "atorvastatin_20mg_tablet": {
+          "precision": 0.4,
+          "recall": 0.4,
+          "f1-score": 0.4,
+          "support": 5
+        },
+        "cetirizine_10mg_tablet": {
+          "precision": 0.3,
+          "recall": 0.6,
+          "f1-score": 0.4,
+          "support": 5
+        },
+        "ciprofloxacin_500mg_tablet": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 5
+        },
+        "humulin_r_100u_vial": {
+          "precision": 0.75,
+          "recall": 0.6,
+          "f1-score": 0.6667,
+          "support": 5
+        },
+        "ibuprofen_400mg_tablet": {
+          "precision": 0.3333,
+          "recall": 0.2,
+          "f1-score": 0.25,
+          "support": 5
+        },
+        "losartan_50mg_tablet": {
+          "precision": 0.5714,
+          "recall": 0.8,
+          "f1-score": 0.6667,
+          "support": 5
+        },
+        "metformin_500mg_tablet": {
+          "precision": 1.0,
+          "recall": 0.4,
+          "f1-score": 0.5714,
+          "support": 5
+        },
+        "omeprazole_20mg_capsule": {
+          "precision": 0.5,
+          "recall": 0.2,
+          "f1-score": 0.2857,
+          "support": 5
+        },
+        "paracetamol_500mg_tablet": {
+          "precision": 0.3333,
+          "recall": 0.4,
+          "f1-score": 0.3636,
+          "support": 5
+        }
+      },
+      "confusion_matrix": [
+        [
+          4,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          1,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          3,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          4,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0,
+          0,
+          0,
+          1,
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "class_names": [
+        "amoxicillin_500mg_capsule",
+        "atorvastatin_20mg_tablet",
+        "cetirizine_10mg_tablet",
+        "ciprofloxacin_500mg_tablet",
+        "humulin_r_100u_vial",
+        "ibuprofen_400mg_tablet",
+        "losartan_50mg_tablet",
+        "metformin_500mg_tablet",
+        "omeprazole_20mg_capsule",
+        "paracetamol_500mg_tablet"
+      ]
     },
     "val": {
       "n": 50,
       "top1_accuracy": 0.38,
+      "top1_hits": 19,
       "top3_accuracy": 0.52,
+      "top3_hits": 26,
+      "macro_precision": 0.4109,
+      "macro_recall": 0.38,
       "macro_f1": 0.3771,
+      "weighted_precision": 0.4109,
+      "weighted_recall": 0.38,
+      "weighted_f1": 0.3771,
       "mean_confidence": 0.6683,
       "below_threshold": 20,
-      "mean_latency_ms": 50.69,
+      "mean_latency_ms": 259.66,
       "predicted_distribution": {
         "atorvastatin_20mg_tablet": 7,
         "amoxicillin_500mg_capsule": 7,
@@ -40,16 +251,219 @@
         "humulin_r_100u_vial": 4,
         "omeprazole_20mg_capsule": 2,
         "losartan_50mg_tablet": 3
-      }
+      },
+      "per_class": {
+        "amoxicillin_500mg_capsule": {
+          "precision": 0.2857,
+          "recall": 0.4,
+          "f1-score": 0.3333,
+          "support": 5
+        },
+        "atorvastatin_20mg_tablet": {
+          "precision": 0.2857,
+          "recall": 0.4,
+          "f1-score": 0.3333,
+          "support": 5
+        },
+        "cetirizine_10mg_tablet": {
+          "precision": 0.4444,
+          "recall": 0.8,
+          "f1-score": 0.5714,
+          "support": 5
+        },
+        "ciprofloxacin_500mg_tablet": {
+          "precision": 0.2,
+          "recall": 0.2,
+          "f1-score": 0.2,
+          "support": 5
+        },
+        "humulin_r_100u_vial": {
+          "precision": 0.75,
+          "recall": 0.6,
+          "f1-score": 0.6667,
+          "support": 5
+        },
+        "ibuprofen_400mg_tablet": {
+          "precision": 0.3333,
+          "recall": 0.2,
+          "f1-score": 0.25,
+          "support": 5
+        },
+        "losartan_50mg_tablet": {
+          "precision": 1.0,
+          "recall": 0.6,
+          "f1-score": 0.75,
+          "support": 5
+        },
+        "metformin_500mg_tablet": {
+          "precision": 0.6667,
+          "recall": 0.4,
+          "f1-score": 0.5,
+          "support": 5
+        },
+        "omeprazole_20mg_capsule": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 5
+        },
+        "paracetamol_500mg_tablet": {
+          "precision": 0.1429,
+          "recall": 0.2,
+          "f1-score": 0.1667,
+          "support": 5
+        }
+      },
+      "confusion_matrix": [
+        [
+          2,
+          2,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          2,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          3,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          2,
+          0,
+          1,
+          0,
+          0,
+          0,
+          2
+        ],
+        [
+          0,
+          2,
+          0,
+          0,
+          0,
+          0,
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          1,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          1
+        ]
+      ],
+      "class_names": [
+        "amoxicillin_500mg_capsule",
+        "atorvastatin_20mg_tablet",
+        "cetirizine_10mg_tablet",
+        "ciprofloxacin_500mg_tablet",
+        "humulin_r_100u_vial",
+        "ibuprofen_400mg_tablet",
+        "losartan_50mg_tablet",
+        "metformin_500mg_tablet",
+        "omeprazole_20mg_capsule",
+        "paracetamol_500mg_tablet"
+      ]
     },
     "train": {
       "n": 200,
       "top1_accuracy": 0.905,
+      "top1_hits": 181,
       "top3_accuracy": 0.97,
+      "top3_hits": 194,
+      "macro_precision": 0.9105,
+      "macro_recall": 0.905,
       "macro_f1": 0.9054,
+      "weighted_precision": 0.9105,
+      "weighted_recall": 0.905,
+      "weighted_f1": 0.9054,
       "mean_confidence": 0.8789,
       "below_threshold": 21,
-      "mean_latency_ms": 53.62,
+      "mean_latency_ms": 177.14,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 24,
         "omeprazole_20mg_capsule": 20,
@@ -61,16 +475,219 @@
         "ciprofloxacin_500mg_tablet": 19,
         "paracetamol_500mg_tablet": 23,
         "ibuprofen_400mg_tablet": 17
-      }
+      },
+      "per_class": {
+        "amoxicillin_500mg_capsule": {
+          "precision": 0.75,
+          "recall": 0.9,
+          "f1-score": 0.8182,
+          "support": 20
+        },
+        "atorvastatin_20mg_tablet": {
+          "precision": 0.9412,
+          "recall": 0.8,
+          "f1-score": 0.8649,
+          "support": 20
+        },
+        "cetirizine_10mg_tablet": {
+          "precision": 0.9,
+          "recall": 0.9,
+          "f1-score": 0.9,
+          "support": 20
+        },
+        "ciprofloxacin_500mg_tablet": {
+          "precision": 0.8947,
+          "recall": 0.85,
+          "f1-score": 0.8718,
+          "support": 20
+        },
+        "humulin_r_100u_vial": {
+          "precision": 0.95,
+          "recall": 0.95,
+          "f1-score": 0.95,
+          "support": 20
+        },
+        "ibuprofen_400mg_tablet": {
+          "precision": 1.0,
+          "recall": 0.85,
+          "f1-score": 0.9189,
+          "support": 20
+        },
+        "losartan_50mg_tablet": {
+          "precision": 0.95,
+          "recall": 0.95,
+          "f1-score": 0.95,
+          "support": 20
+        },
+        "metformin_500mg_tablet": {
+          "precision": 0.95,
+          "recall": 0.95,
+          "f1-score": 0.95,
+          "support": 20
+        },
+        "omeprazole_20mg_capsule": {
+          "precision": 0.9,
+          "recall": 0.9,
+          "f1-score": 0.9,
+          "support": 20
+        },
+        "paracetamol_500mg_tablet": {
+          "precision": 0.8696,
+          "recall": 1.0,
+          "f1-score": 0.9302,
+          "support": 20
+        }
+      },
+      "confusion_matrix": [
+        [
+          18,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          3,
+          16,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          18,
+          0,
+          1,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          17,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          19,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          2,
+          0,
+          17,
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          19,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          19,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          18,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          20
+        ]
+      ],
+      "class_names": [
+        "amoxicillin_500mg_capsule",
+        "atorvastatin_20mg_tablet",
+        "cetirizine_10mg_tablet",
+        "ciprofloxacin_500mg_tablet",
+        "humulin_r_100u_vial",
+        "ibuprofen_400mg_tablet",
+        "losartan_50mg_tablet",
+        "metformin_500mg_tablet",
+        "omeprazole_20mg_capsule",
+        "paracetamol_500mg_tablet"
+      ]
     },
     "raw": {
       "n": 300,
       "top1_accuracy": 0.74,
+      "top1_hits": 222,
       "top3_accuracy": 0.8467,
+      "top3_hits": 254,
+      "macro_precision": 0.7549,
+      "macro_recall": 0.74,
       "macro_f1": 0.7413,
+      "weighted_precision": 0.7549,
+      "weighted_recall": 0.74,
+      "weighted_f1": 0.7413,
       "mean_confidence": 0.813,
       "below_threshold": 59,
-      "mean_latency_ms": 41.65,
+      "mean_latency_ms": 219.97,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 39,
         "omeprazole_20mg_capsule": 24,
@@ -82,10 +699,230 @@
         "metformin_500mg_tablet": 25,
         "humulin_r_100u_vial": 28,
         "paracetamol_500mg_tablet": 36
-      }
+      },
+      "per_class": {
+        "amoxicillin_500mg_capsule": {
+          "precision": 0.6154,
+          "recall": 0.8,
+          "f1-score": 0.6957,
+          "support": 30
+        },
+        "atorvastatin_20mg_tablet": {
+          "precision": 0.6897,
+          "recall": 0.6667,
+          "f1-score": 0.678,
+          "support": 30
+        },
+        "cetirizine_10mg_tablet": {
+          "precision": 0.641,
+          "recall": 0.8333,
+          "f1-score": 0.7246,
+          "support": 30
+        },
+        "ciprofloxacin_500mg_tablet": {
+          "precision": 0.6667,
+          "recall": 0.6,
+          "f1-score": 0.6316,
+          "support": 30
+        },
+        "humulin_r_100u_vial": {
+          "precision": 0.8929,
+          "recall": 0.8333,
+          "f1-score": 0.8621,
+          "support": 30
+        },
+        "ibuprofen_400mg_tablet": {
+          "precision": 0.8261,
+          "recall": 0.6333,
+          "f1-score": 0.717,
+          "support": 30
+        },
+        "losartan_50mg_tablet": {
+          "precision": 0.8667,
+          "recall": 0.8667,
+          "f1-score": 0.8667,
+          "support": 30
+        },
+        "metformin_500mg_tablet": {
+          "precision": 0.92,
+          "recall": 0.7667,
+          "f1-score": 0.8364,
+          "support": 30
+        },
+        "omeprazole_20mg_capsule": {
+          "precision": 0.7917,
+          "recall": 0.6333,
+          "f1-score": 0.7037,
+          "support": 30
+        },
+        "paracetamol_500mg_tablet": {
+          "precision": 0.6389,
+          "recall": 0.7667,
+          "f1-score": 0.697,
+          "support": 30
+        }
+      },
+      "confusion_matrix": [
+        [
+          24,
+          3,
+          0,
+          1,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          4,
+          20,
+          3,
+          0,
+          0,
+          2,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          25,
+          1,
+          1,
+          0,
+          0,
+          1,
+          0,
+          2
+        ],
+        [
+          5,
+          2,
+          0,
+          18,
+          0,
+          0,
+          2,
+          1,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          1,
+          1,
+          25,
+          0,
+          0,
+          0,
+          2,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          5,
+          0,
+          19,
+          0,
+          0,
+          0,
+          4
+        ],
+        [
+          0,
+          2,
+          1,
+          0,
+          0,
+          1,
+          26,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          2,
+          0,
+          0,
+          0,
+          1,
+          23,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          19,
+          3
+        ],
+        [
+          2,
+          0,
+          3,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          23
+        ]
+      ],
+      "class_names": [
+        "amoxicillin_500mg_capsule",
+        "atorvastatin_20mg_tablet",
+        "cetirizine_10mg_tablet",
+        "ciprofloxacin_500mg_tablet",
+        "humulin_r_100u_vial",
+        "ibuprofen_400mg_tablet",
+        "losartan_50mg_tablet",
+        "metformin_500mg_tablet",
+        "omeprazole_20mg_capsule",
+        "paracetamol_500mg_tablet"
+      ]
+    },
+    "checkpoint": {
+      "path": "ml/artifacts/model/medicine_classifier.pt",
+      "sha256": "8d7df5ded42f3e55bab947bcd685e77aa797cef5d53be2a98df1f0bb4115194d",
+      "size_bytes": 6730083,
+      "image_size": 224,
+      "confidence_threshold": 0.6,
+      "class_count": 10
     }
   },
   "storage_risk": {
+    "model_sha256": "483e8fef75872cf4579656b88481bf08c16c7f2b264a044ce0ef03d6fbafeef4",
+    "dataset_sha256": "8e035c15c0a2fb95ecd4b7bd822756f0529055872b9d896cd2690dc0eb7fadfa",
+    "splits": {
+      "train": 4199,
+      "val": 901,
+      "test": 900
+    },
+    "class_distribution": {
+      "LOW": 2646,
+      "MODERATE": 1741,
+      "HIGH": 1613
+    },
+    "constant_features": [
+      "has_humidity_requirement",
+      "humidity_deviation"
+    ],
     "test_accuracy": 0.9956,
     "test_macro_f1": 0.9958,
     "train_accuracy": 1.0,
@@ -94,33 +931,35 @@
       {
         "scenario": "Paracetamol at 22C, in range, no excursion",
         "predicted": "LOW",
-        "expected": "LOW"
+        "rule_label": "LOW"
       },
       {
         "scenario": "Paracetamol at 27C for 3h (mild heat)",
         "predicted": "LOW",
-        "expected": "MODERATE"
+        "rule_label": "LOW"
       },
       {
-        "scenario": "Insulin at 9.2C for 3h (small cold-chain excursion)",
+        "scenario": "Insulin at 9.2C for 3h (brief cold-chain excursion, sev=3.6)",
         "predicted": "LOW",
-        "expected": "MODERATE"
+        "rule_label": "LOW"
       },
       {
         "scenario": "Insulin at 35C for 24h (severe heat)",
         "predicted": "HIGH",
-        "expected": "HIGH"
+        "rule_label": "HIGH"
       },
       {
         "scenario": "Insulin frozen at -5C for 12h",
         "predicted": "HIGH",
-        "expected": "HIGH"
+        "rule_label": "HIGH"
       },
       {
         "scenario": "In range but 10 days from expiry",
         "predicted": "MODERATE",
-        "expected": null
+        "rule_label": "MODERATE"
       }
     ]
-  }
+  },
+  "integrity_status": "metrics_agree",
+  "disagreements": []
 }

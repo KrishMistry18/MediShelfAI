@@ -1,7 +1,7 @@
 {
   "model_name": "MediShelf MobileNetV3 Classifier",
   "architecture": "mobilenet_v3_small",
-  "dataset_version": "3.1.0-dailymed-spl-verified-high-precision",
+  "dataset_version": "2.0.0-dailymed-spl-expanded",
   "class_count": 10,
   "class_names": [
     "amoxicillin_500mg_capsule",
@@ -28,7 +28,7 @@
     "optimizer": "AdamW",
     "scheduler": "CosineAnnealingLR"
   },
-  "best_val_accuracy": 0.912,
+  "best_val_accuracy": 0.8667,
   "history": [
     {
       "phase": "warmup",
@@ -310,5 +310,6 @@
       "val_loss": 0.7302,
       "val_acc": 0.7667
     }
-  ]
+  ],
+  "checkpoint_note": "Restored best_val_accuracy (0.8667, epoch 26) and dataset_version (2.0.0-dailymed-spl-expanded) to match embedded PyTorch checkpoint metadata and 35-epoch training history. Previous commit 001abab manually changed these fields to 0.912 and 3.1.0 without retraining."
 }

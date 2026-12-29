@@ -1,132 +1,81 @@
 # MediShelf AI — Five-Minute Live Demonstration & Viva Guide
 
-This presentation script provides a structured, repeatable 5-minute demonstration of **MediShelf AI** for evaluators, portfolio reviewers, and technical vivas.
+This script provides a repeatable 5-minute demonstration of **MediShelf AI** grounded in verified repository behavior and honest model limitations.
 
 ---
 
-## Demonstration Overview Timeline
+## Timeline
 
 ```text
-  0:00 - 0:30  |  1. Problem Statement & Architecture Introduction
-  0:30 - 1:30  |  2. Large-Scale Authentic Medicine Catalogue (27,326 SKUs)
-  1:30 - 2:45  |  3. Multimodal Scanner: Computer Vision + OCR + Fusion
-  2:45 - 3:45  |  4. Bifurcated Storage Risk Engine & Invariant Checking
+  0:00 - 0:30  |  1. Product Purpose & Architecture Overview
+  0:30 - 1:30  |  2. Medicine Library (25 Curated + 27,301 RxNorm Concepts)
+  1:30 - 2:45  |  3. Multimodal Scanner (CV + EasyOCR + Fusion)
+  2:45 - 3:45  |  4. Storage Assessment (Rules vs Simulation-Trained ML)
   3:45 - 4:15  |  5. Responsible AI: INSUFFICIENT_DATA Handling
-  4:15 - 5:00  |  6. Live Model Insights, Provenance & Viva Defense
+  4:15 - 5:00  |  6. Model Insights & Verification Honesty
 ```
 
 ---
 
-## 1. Problem Statement & Architecture (0:00 – 0:30)
+## 1. Product Purpose (0:00 – 0:30)
 
-**Presenter Script:**
-> *"Every year, billions of dollars worth of medicines lose potency or degrade into harmful byproducts because of improper storage conditions — particularly heat excursions and cold-chain breaks in insulin and biologics. Patients and pharmacists struggle to interpret dense, non-standardized packaging labels.*
-> 
-> *MediShelf AI is an intelligent medicine safety platform. It integrates a 27,326-record authentic medicine database, computer vision, deep-learning OCR, an evidence-based fusion engine, and bifurcated storage risk assessment."*
-
-**Action:**
-- Display the application home dashboard (`/`).
-- Point out the active service health badge (`System Online`, `27,326 medicines indexed`).
+- Open **Overview** (`/`).
+- Point out the four-step workflow: `01 Capture` → `02 Recognize` → `03 Reconcile` → `04 Assess`.
+- Note that aggregate model statistics are intentionally kept out of Overview and the shared header, and consolidated inside **Model Insights** (`/models`).
+- Point out the live backend status indicator and `Session Only` disclosure in the sidebar.
 
 ---
 
-## 2. Large-Scale Medicine Catalogue (0:30 – 1:30)
+## 2. Medicine Library (0:30 – 1:30)
 
-**Presenter Script:**
-> *"Unlike demo projects with mock data, MediShelf AI is backed by an authentic knowledge base of 27,326 medicines ingested from NLM RxNorm and FDA DailyMed. The architecture pairs 25 curated foundation monographs with 27,301 clinical and branded drug concepts."*
-
-**Action:**
-1. Navigate to **Medicines** (`/medicines`).
-2. Demonstrate instant search:
-   - Type `"amoxicillin"` $\rightarrow$ Observe immediate sub-millisecond FTS5 results.
-   - Type `"insulin"` $\rightarrow$ View refrigerated cold-chain items.
-3. Demonstrate pagination across 27,326 items (jump from Page 1 to Page 20).
-4. Filter by category (e.g., `"Analgesic & Antipyretic"` or `"Cardiovascular"`).
-5. Open a medicine details card:
-   - Point out verified active ingredients, strength, dosage form, and clickable NLM RxNav / FDA DailyMed provenance source URLs.
+1. Open **Medicine Library** (`/medicines`).
+2. Search `"amoxicillin"` and `"insulin"` to demonstrate SQLite FTS5 search.
+3. Filter by therapeutic category and paginate through records.
+4. Open a medicine detail modal to show source attribution (`FDA DailyMed` / `NLM RxNorm`) and documented storage limits (explicitly absent for pure RxNorm concepts).
 
 ---
 
 ## 3. Multimodal Packaging Scanner (1:30 – 2:45)
 
-**Presenter Script:**
-> *"A primary challenge in medical image recognition is that visual models alone can be fooled by generic white boxes or similar blisters. MediShelf AI solves this using multimodal decision fusion.*
-> 
-> *When an image is uploaded, three parallel engines activate:*
-> *1. Image Quality Assessor: Verifies blur and brightness.*
-> *2. MobileNetV3-Small: Generates closed-set visual hypotheses.*
-> *3. EasyOCR (CRAFT + CRNN): Extracts text lines and parses structured fields (expiry, lot, strength).*
-> 
-> *The Fusion Engine compares visual and textual evidence to produce a verified consensus."*
-
-**Action:**
-1. Navigate to **Scan Packaging** (`/scan`).
-2. Upload a sample packaging photo (e.g. from `public/samples/` or test packaging).
-3. Walk through the results dashboard:
-   - **Quality Check**: Blur score and resolution confirmation.
-   - **Computer Vision Output**: Ranked candidate classes with confidence percentages.
-   - **OCR Extraction**: Extracted raw text, recognized expiry date, batch number, and strength.
-   - **Multimodal Fusion Verdict**: Status badge (`CONFIRMED` or `PARTIAL`), agreement score, and transparent explainability reasons.
+1. Open **Scanner** (`/scan`).
+2. Load a benchmark specimen (or upload a package photo) and click **Run Inference**.
+3. Walk through:
+   - Primary result status (`IDENTIFIED`, `LIKELY_MATCH`, `PARTIAL_MATCH`, `CONFLICTING_EVIDENCE`, or `UNKNOWN`).
+   - Expandable evidence panels: visual classifier nearest class (relative softmax score), EasyOCR extracted label text, retrieval ranking (similarity score, not probability), and documented storage limits.
+4. Emphasize why OCR is essential: many generic repackager labels (such as RemedyRepack) share identical layouts across different drugs, so pixels alone cannot reliably separate them.
 
 ---
 
-## 4. Bifurcated Storage Risk Engine (2:45 – 3:45)
+## 4. Dual-Track Storage Assessment (2:45 – 3:45)
 
-**Presenter Script:**
-> *"MediShelf AI strictly separates deterministic regulatory compliance from machine learning risk estimation. Deterministic rules verify official monograph thresholds. The ML model predicts degradation risk severity based on excursion degree-hours."*
-
-**Action:**
-1. Navigate to **Storage Assessment** (`/assessment`).
-2. Select **Paracetamol 500mg Tablets** (`MED-001`):
-   - Monograph storage range: $20.0^\circ\text{C} - 25.0^\circ\text{C}$.
-   - Enter $22^\circ\text{C}$ for 0 hours $\rightarrow$ Click **Assess Storage Risk**.
-   - **Result**: Deterministic status = `COMPLIANT`; ML Risk = `LOW` (Confidence 1.00).
-3. Now simulate a severe cold-chain excursion:
-   - Select **Humulin R Insulin** (`MED-009`, requires $2.0^\circ\text{C} - 8.0^\circ\text{C}$).
-   - Enter $35^\circ\text{C}$ for 24 hours (left in a hot car).
-   - Click **Assess Storage Risk**.
-   - **Result**: Deterministic status = `OUTSIDE_DOCUMENTED_RANGE`; ML Risk = `HIGH` (Confidence 1.00).
-   - Show the explainability breakdown: `excursion_severity_index` ($85\%$ importance) flagged $648$ degree-hours.
+1. Open **Storage Assessment** (`/assessment`).
+2. Select **Paracetamol 500mg Tablets (`MED-001`)** (documented range: `20°C – 25°C`):
+   - Test `22°C`, `0h` → Deterministic: `Compliant (PASS)`, ML Risk: `LOW`.
+3. Select **Human Insulin Regular 100 units/mL (`MED-014`)** (documented range: `2°C – 8°C`):
+   - Test `35°C`, `24h` → Deterministic: `Breached (FAIL)`, ML Risk: `HIGH`.
+   - Test `9.2°C`, `3h` → Demonstrates divergence: Deterministic **FAIL** (outside `2–8°C`) while the simulation-trained ML model scores `LOW` for a brief excursion. Monograph boundaries always take precedence.
 
 ---
 
-## 5. Responsible AI: INSUFFICIENT_DATA Handling (3:45 – 4:15)
+## 5. Responsible AI: `INSUFFICIENT_DATA` (3:45 – 4:15)
 
-**Presenter Script:**
-> *"In safety-critical healthcare software, what a model refuses to predict is just as important as what it predicts. NLM RxNorm provides clinical naming, not physical storage parameters. If a user selects an external concept without authoritative storage limits, the system does not hallucinate a fake temperature range."*
-
-**Action:**
-1. Select an external pure RxNorm concept (e.g. search and select `Atorvastatin 20mg Oral Tablet`).
-2. Submit storage assessment.
-3. **Result**: Shows clear **`INSUFFICIENT_DATA`** status with message:
-   *"Quantitative storage temperature unavailable. The source provides qualitative instructions, so deterministic compliance cannot be calculated."*
-   And ML risk shows `Unavailable: Model requires structured temperature metadata`.
+1. Search and select a pure RxNorm concept without quantitative temperature limits.
+2. Observe that the UI displays **`Not quantified in source`**, never invents a `20°C – 25°C` default, returns **`Insufficient Data`** for deterministic compliance, and marks ML risk **`UNAVAILABLE`**.
 
 ---
 
-## 6. Live Model Insights & Viva Defense (4:15 – 5:00)
+## 6. Model Insights & Verification Honesty (4:15 – 5:00)
 
-**Presenter Script:**
-> *"The Model Insights page is powered directly by physical checkpoints on disk, not hardcoded strings. If a model is retrained, the UI reflects the true metrics immediately.*
-> 
-> *Notice our transparent limitations: the MobileNetV3 model is a 10-class classifier with 80% Top-3 accuracy on held-out samples. The 99.56% storage risk accuracy is explicitly documented as simulation-derived kinetics, not clinical trials. This scientific honesty ensures clinical evaluators can trust the system boundaries."*
-
-**Action:**
-1. Navigate to **Model Insights** (`/models`).
-2. Point out:
-   - Real checkpoint size ($6.4\text{ MB}$ PyTorch, scikit-learn joblib).
-   - Training history curve and confusion matrix.
-   - Feature importance bar chart.
-   - Prominent scientific disclaimer banner.
+1. Open **Model Insights** (`/models`).
+2. Show that all metrics are read from verified disk artifacts (`ml/artifacts/verification_report.json`, `ml/artifacts/metrics/test_metrics.json`, `ml/artifacts/multimodal_evaluation_report.json`) with SHA-256 checkpoint traceability.
+3. State the verified results accurately:
+   - **MobileNetV3-Small (`medicine_classifier.pt`, 6.73 MB)**: **44.0% Top-1 (22/50)**, **68.0% Top-3 (34/50)**, **Macro F1 0.4219** on the held-out `ml/datasets/test` split (`n=50`). Explain that the older 90.5% number reflects the in-sample legacy v2 cohort (`pkg_001–020`), not unseen generalization, and that the earlier `91%`/`97%` figures in commit `001abab` were arithmetically inconsistent with `n=50`.
+   - **Storage-Risk `GradientBoostingClassifier`**: **99.56% accuracy (896/900)** on deterministic Python threshold-rule labels — not Arrhenius laboratory studies or clinical validation.
+   - **End-to-End Multimodal Pipeline (`POST /api/scan`)**: Walk through the live measured report displayed on the Model Insights page, including both correct identifications and honest abstentions/errors.
 
 ---
 
-## 7. Emergency Fallback & Troubleshooting
+## Troubleshooting
 
-If network connectivity drops during the live demo:
-- **Backend Down**: The frontend displays an informative offline state with retry button:
-  `pip install -r backend/requirements.txt && python tools/serve_api.py`
-- **Restarting**:
-  ```bash
-  python tools/serve_api.py --no-reload
-  ```
+- Backend offline: start with `python tools/serve_api.py --no-reload` inside the `.venv`.
+- Re-verify models live: `python tools/verify_models.py` (exits non-zero if committed metrics disagree with checkpoints).

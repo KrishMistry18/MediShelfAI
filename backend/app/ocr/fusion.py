@@ -259,19 +259,19 @@ def compute_cv_ocr_fusion(
         top_cand = candidate_matches[0]
         from app.ocr.retrieval import check_exact_product_match
 
-        # Extract ingredients for candidate verification
+        # Extract ingredients strictly from OCR fields — never fall back to top_cand's own
+        # ingredient list (which would be a circular self-comparison).
         ext_ings = []
         if ocr_generic:
             ext_ings.append(ocr_generic)
         elif ocr_name:
             ext_ings.append(ocr_name)
-        elif top_cand.active_ingredients:
-            ext_ings = top_cand.active_ingredients
         is_exact, exact_reasons = check_exact_product_match(
             top_cand,
             extracted_ingredients=ext_ings,
             extracted_strength=ocr_strength,
             extracted_dosage_form=ocr_df_val,
+            require_ingredient_evidence=True,
         )
 
         # Check strength alignment if present

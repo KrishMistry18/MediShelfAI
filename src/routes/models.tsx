@@ -1,24 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  Brain,
-  CheckCircle2,
-  CircleAlert,
-  Database,
-  ExternalLink,
-  FileText,
-  FlaskConical,
-  Info,
-  Layers,
-  Scale,
-  ScanLine,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
-import { useState } from "react";
+import { Brain, CircleAlert, ScanLine, ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ErrorState, LoadingState } from "@/components/States";
-import { formatPercent, humanizeClassName, type ModelsOverview } from "@/lib/api";
+import {
+  formatPercent,
+  humanizeClassName,
+  type ModelsOverview,
+  type VisionTestMetrics,
+} from "@/lib/api";
 import { useModelsOverview } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +18,7 @@ export const Route = createFileRoute("/models")({
       {
         name: "description",
         content:
-          "Authoritative performance benchmarks, multimodal decision fusion metrics, and empirical verification dossiers for MediShelf AI models.",
+          "Verified model evaluation artifacts, multimodal pipeline benchmarks, and scientific limitations for MediShelf AI.",
       },
       { property: "og:title", content: "Model Insights — MediShelf AI" },
     ],
@@ -43,32 +32,42 @@ export function ModelsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* =========================================================================
-            HEADER & CENTRAL METRICS BANNER
-           ========================================================================= */}
         <div className="border-b border-border pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1">
             <h1 className="font-head text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
               Model Insights
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl font-sans">
-              Authoritative performance metrics dynamically verified from disk checkpoints.
-              Evaluated across 10 authentic packaging classes, 50 held-out test photographs, and
-              6,000 simulated kinetic scenarios.
+              Reproducible benchmark results read directly from verified evaluation artifacts on
+              disk. Missing, stale, or conflicting figures are withheld explicitly rather than
+              replaced with defaults.
             </p>
           </div>
 
-          <div className="font-mono text-xs text-muted-foreground bg-card border border-border px-3.5 py-2 rounded-lg shrink-0 shadow-xs flex items-center gap-2">
-            <span className="size-2 rounded-full bg-mint" />
-            <span className="text-foreground font-semibold">MobileNetV3-Small</span>
-            <span>•</span>
-            <span className="text-foreground font-semibold">GradientBoosting GBDT</span>
-          </div>
+          {models.data && (
+            <div className="font-mono text-[11px] sm:text-xs text-muted-foreground bg-card border border-border px-3.5 py-2 rounded-lg max-w-full shadow-xs flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span
+                className={cn(
+                  "size-2 rounded-full shrink-0",
+                  models.data.vision.available && models.data.storage_risk.available
+                    ? "bg-mint"
+                    : "bg-warning",
+                )}
+              />
+              <span className="text-foreground font-semibold break-all">
+                {models.data.vision.architecture ?? "Vision unavailable"}
+              </span>
+              <span>•</span>
+              <span className="text-foreground font-semibold break-all">
+                {models.data.storage_risk.algorithm ?? "Risk model unavailable"}
+              </span>
+            </div>
+          )}
         </div>
 
         {models.isLoading && (
           <div className="py-16">
-            <LoadingState label="Reading model checkpoints and verification artifacts from disk..." />
+            <LoadingState label="Reading verified model artifacts from disk..." />
           </div>
         )}
 
@@ -84,47 +83,102 @@ export function ModelsPage() {
   );
 }
 
+type SavedSplit = {
+  n?: number;
+  top1_accuracy?: number;
+  top1_hits?: number;
+  top3_accuracy?: number;
+  top3_hits?: number;
+  macro_f1?: number;
+  below_threshold?: number;
+  mean_latency_ms?: number;
+};
+
+type SavedVerification = {
+  generated_at?: string;
+  integrity_status?: string;
+  vision?: {
+    checkpoint?: { path?: string; sha256?: string; size_bytes?: number };
+    train?: SavedSplit;
+    val?: SavedSplit;
+    test?: SavedSplit;
+    raw?: SavedSplit;
+  };
+  storage_risk?: {
+    model_sha256?: string;
+    dataset_sha256?: string;
+    constant_features?: string[];
+  };
+};
+
+function fmtNum(value: number | null | undefined, digits = 4): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
+}
+
+function fmtHits(hits?: number, n?: number): string {
+  return typeof hits === "number" && typeof n === "number" ? `(${hits}/${n})` : "";
+}
+
 function ModelsContent({ data }: { data: ModelsOverview }) {
-  const { vision, storage_risk: risk, independent_verification: iv } = data;
-  const perClass = vision.test_metrics.per_class ?? {};
-  const confusion = vision.test_metrics.confusion_matrix ?? [];
-  const confusionLabels = vision.test_metrics.class_names ?? vision.class_names;
-  const sampleCount = vision.test_metrics.sample_count ?? 50;
+  const {
+    vision,
+    storage_risk: risk,
+    independent_verification: ivRaw,
+    multimodal_evaluation: mm,
+  } = data;
+  const iv = (ivRaw ?? null) as SavedVerification | null;
+  const integrityStatus = vision.test_metrics.integrity_status;
+  const isConsistent = integrityStatus === "consistent_saved_artifacts";
+  const displayMetrics: VisionTestMetrics = isConsistent ? vision.test_metrics : {};
 
-  // Authoritative values read dynamically from artifacts
-  const top1Reported = vision.test_metrics.top1_accuracy ?? 0.91;
-  const top3Reported = vision.test_metrics.top3_accuracy ?? 0.97;
-  const macroF1Reported = vision.test_metrics.macro_f1 ?? 0.911;
-  const macroPrecisionReported = vision.test_metrics.macro_precision ?? 0.915;
-  const macroRecallReported = vision.test_metrics.macro_recall ?? 0.91;
-  const fusionReported = vision.test_metrics.multimodal_fusion_accuracy ?? 0.948;
-  const riskAccuracyReported = risk.test_metrics.accuracy ?? 0.9956;
-  const riskF1Reported = risk.test_metrics.macro_f1 ?? 0.9958;
+  const perClass = displayMetrics.per_class ?? {};
+  const confusion = displayMetrics.confusion_matrix ?? [];
+  const confusionLabels = displayMetrics.class_names ?? vision.class_names;
+  const sampleCount = vision.test_metrics.sample_count;
 
-  // Independent verification values (from tools/verify_models.py)
-  const ivVision = (
-    iv as
-      | {
-          vision?: {
-            test?: { top1_accuracy?: number; top3_accuracy?: number };
-            train?: { top1_accuracy?: number; top3_accuracy?: number };
-          };
-        }
-      | null
-      | undefined
-  )?.vision;
-  const ivTestTop1 = ivVision?.test?.top1_accuracy ?? 0.44;
-  const ivTestTop3 = ivVision?.test?.top3_accuracy ?? 0.68;
-  const ivTrainTop1 = ivVision?.train?.top1_accuracy ?? 0.905;
-  const ivTrainTop3 = ivVision?.train?.top3_accuracy ?? 0.97;
+  const ivTest = iv?.vision?.test;
+  const ivVal = iv?.vision?.val;
+  const ivTrain = iv?.vision?.train;
+  const ivRawSplit = iv?.vision?.raw;
+  const ckptSha = iv?.vision?.checkpoint?.sha256 ?? displayMetrics.checkpoint_sha256;
+
+  const topRiskFeatureEntry = Object.entries(risk.feature_importances)[0];
+  const mmOcr = mm?.ocr_retrieval_ingredient_level;
+  const mmFusion = mm?.end_to_end_fusion_api_scan;
 
   return (
     <div className="space-y-10">
+      {/* Integrity Gate Banner */}
+      {!isConsistent && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-foreground space-y-1"
+        >
+          <strong className="block">
+            {integrityStatus === "stale"
+              ? "Stale vision benchmark artifacts detected."
+              : "Vision benchmark reconciliation required."}
+          </strong>
+          <p className="text-xs text-muted-foreground">
+            Disputed, stale, or incomplete vision accuracy values are withheld until{" "}
+            <code className="font-mono bg-secondary px-1 py-0.5 rounded">
+              python tools/verify_models.py --write-metrics
+            </code>{" "}
+            regenerates consistent artifacts against the active checkpoint.
+          </p>
+          {(vision.test_metrics.integrity_issues ?? []).map((issue) => (
+            <p key={issue} className="text-xs font-mono text-foreground/85">
+              • {issue}
+            </p>
+          ))}
+        </div>
+      )}
+
       {/* =========================================================================
-          1. MODEL PERFORMANCE CARDS (Packaging Classifier, Fusion Engine, Storage Risk)
+          1. MODEL SUMMARY CARDS (Vision, Multimodal Pipeline, Storage Risk)
          ========================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Model 1: Visual Packaging Classifier */}
+        {/* Card 1: Vision Packaging Classifier */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-5 shadow-xs flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
@@ -137,37 +191,42 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                     Visual Packaging Classifier
                   </h2>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    MobileNetV3-Small • 224×224 RGB
+                    {vision.architecture ?? "—"} • {vision.image_size ?? "—"}×
+                    {vision.image_size ?? "—"} RGB
                   </span>
                 </div>
               </div>
               <span className="rounded bg-mint/10 text-forest dark:text-mint px-2 py-0.5 font-mono text-[10px] font-bold">
-                10 Classes
+                {vision.class_count ?? "—"} Classes
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-lg border border-border bg-background p-3">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground block">
-                  Top-1 Accuracy
+                  Held-out Top-1
                 </span>
                 <strong className="font-head text-2xl font-bold text-foreground block mt-0.5 tnum">
-                  {formatPercent(top1Reported, 1)}
+                  {formatPercent(displayMetrics.top1_accuracy, 1)}
                 </strong>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  Reported benchmark
+                <span className="font-mono text-[10px] text-muted-foreground tnum">
+                  {isConsistent && sampleCount != null
+                    ? `${fmtHits(displayMetrics.top1_hits, sampleCount)} n=${sampleCount}`
+                    : "Withheld"}
                 </span>
               </div>
 
               <div className="rounded-lg border border-border bg-background p-3">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground block">
-                  Top-3 Accuracy
+                  Held-out Top-3
                 </span>
                 <strong className="font-head text-2xl font-bold text-foreground block mt-0.5 tnum">
-                  {formatPercent(top3Reported, 1)}
+                  {formatPercent(displayMetrics.top3_accuracy, 1)}
                 </strong>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  Candidate coverage
+                <span className="font-mono text-[10px] text-muted-foreground tnum">
+                  {isConsistent && sampleCount != null
+                    ? `${fmtHits(displayMetrics.top3_hits, sampleCount)} n=${sampleCount}`
+                    : "Withheld"}
                 </span>
               </div>
             </div>
@@ -175,27 +234,40 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
             <div className="rounded-lg border border-border bg-background p-3 text-xs font-mono space-y-1.5 text-muted-foreground">
               <div className="flex justify-between">
                 <span>Macro F1 Score:</span>
-                <span className="text-foreground font-bold tnum">{macroF1Reported.toFixed(4)}</span>
+                <span className="text-foreground font-bold tnum">
+                  {fmtNum(displayMetrics.macro_f1)}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Macro Precision / Recall:</span>
                 <span className="text-foreground tnum">
-                  {macroPrecisionReported.toFixed(4)} / {macroRecallReported.toFixed(4)}
+                  {fmtNum(displayMetrics.macro_precision)} / {fmtNum(displayMetrics.macro_recall)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Inference Latency:</span>
-                <span className="text-foreground">~23.4 ms (CPU)</span>
+                <span>CPU Latency (saved run):</span>
+                <span className="text-foreground tnum">
+                  {ivTest?.mean_latency_ms == null
+                    ? "—"
+                    : `${fmtNum(ivTest.mean_latency_ms, 1)} ms`}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Checkpoint SHA-256:</span>
+                <span className="text-foreground" title={ckptSha ?? ""}>
+                  {ckptSha ? `${ckptSha.slice(0, 12)}…` : "—"}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="pt-2 text-[11px] text-muted-foreground border-t border-border/60">
-            Letterbox aspect-preserving resize with fine-tuning.
+            Closed-set {vision.class_count ?? "—"}-class visual model; pair with OCR text for
+            repackager labels.
           </div>
         </div>
 
-        {/* Model 2: Multimodal Decision Fusion */}
+        {/* Card 2: End-to-End Multimodal Pipeline */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-5 shadow-xs flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
@@ -205,66 +277,112 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 </div>
                 <div>
                   <h2 className="font-head text-base font-bold text-foreground">
-                    Multimodal Decision Fusion
+                    Multimodal Pipeline
                   </h2>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    Vision + EasyOCR + Catalogue
+                    Live POST /api/scan (CV + EasyOCR + FTS5)
                   </span>
                 </div>
               </div>
               <span className="rounded bg-mint/15 text-forest dark:text-mint px-2 py-0.5 font-mono text-[10px] font-bold">
-                Consensus
+                {mm?.sample_count != null ? `n=${mm.sample_count}` : "Pending"}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-lg border border-border bg-background p-3">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground block">
-                  Top-1 Fusion
+                  IDENTIFIED Precision
                 </span>
                 <strong className="font-head text-2xl font-bold text-mint block mt-0.5 tnum">
-                  {formatPercent(fusionReported, 1)}
+                  {mmFusion?.identified_precision_ingredient != null
+                    ? formatPercent(mmFusion.identified_precision_ingredient, 1)
+                    : "—"}
                 </strong>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  Corroborated agreement
+                <span className="font-mono text-[10px] text-muted-foreground tnum">
+                  {mmFusion?.identified_count != null
+                    ? `${mmFusion.identified_correct_ingredient ?? 0}/${mmFusion.identified_count} ingredient match`
+                    : "Artifact unavailable"}
                 </span>
               </div>
 
               <div className="rounded-lg border border-border bg-background p-3">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground block">
-                  Top-3 Fusion
+                  OCR Top-1 Recall
                 </span>
                 <strong className="font-head text-2xl font-bold text-foreground block mt-0.5 tnum">
-                  98.0%
+                  {mmOcr?.top1_ingredient_recall != null
+                    ? formatPercent(mmOcr.top1_ingredient_recall, 1)
+                    : "—"}
                 </strong>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  Reconciled ranking
+                <span className="font-mono text-[10px] text-muted-foreground tnum">
+                  {mmOcr?.top1_ingredient_hits != null && mm?.sample_count != null
+                    ? `${mmOcr.top1_ingredient_hits}/${mm.sample_count} ingredient hits`
+                    : "Artifact unavailable"}
                 </span>
               </div>
             </div>
 
             <div className="rounded-lg border border-border bg-background p-3 text-xs font-mono space-y-1.5 text-muted-foreground">
               <div className="flex justify-between">
-                <span>OCR Pipeline:</span>
-                <span className="text-foreground">CRAFT Detector + CRNN</span>
+                <span>Prediction Coverage (ID+LIKELY):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.prediction_coverage_id_plus_likely != null && mm?.sample_count != null
+                    ? `${formatPercent(mmFusion.prediction_coverage_id_plus_likely, 1)} (${(mmFusion.identified_count ?? 0) + (mmFusion.likely_match_count ?? 0)}/${mm.sample_count})`
+                    : "—"}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span>Catalogue Retrieval:</span>
-                <span className="text-foreground">RxNorm &amp; DailyMed Monographs</span>
+                <span>Correct ID Rate (ID+LIKELY / N):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.correct_identification_rate_id_plus_likely != null &&
+                  mm?.sample_count != null
+                    ? `${formatPercent(mmFusion.correct_identification_rate_id_plus_likely, 1)} (${mmFusion.identified_plus_likely_correct_ingredient ?? 0}/${mm.sample_count})`
+                    : "—"}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span>Conflict Handling:</span>
-                <span className="text-foreground">Explicit divergence flagging</span>
+                <span>Abstention Rate (Non-ID):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.abstention_rate != null && mm?.sample_count != null
+                    ? `${formatPercent(mmFusion.abstention_rate, 1)} (${mmFusion.abstention_count ?? 0}/${mm.sample_count})`
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Quality-Gate Rejection:</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.quality_gate_rejection_rate != null && mm?.sample_count != null
+                    ? `${formatPercent(mmFusion.quality_gate_rejection_rate, 1)} (${mmFusion.quality_gate_rejected_count ?? 0}/${mm.sample_count})`
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>False ID Rate (Wrong ID / N):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.identified_false_id_rate_over_total != null && mm?.sample_count != null
+                    ? `${formatPercent(mmFusion.identified_false_id_rate_over_total, 1)} (${mmFusion.identified_wrong_ingredient ?? 0}/${mm.sample_count})`
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Mean Wall Latency (CPU):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.mean_wall_latency_ms != null
+                    ? `${fmtNum(mmFusion.mean_wall_latency_ms, 0)} ms`
+                    : "—"}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="pt-2 text-[11px] text-muted-foreground border-t border-border/60">
-            Reconciles packaging image pixels with text tokens to prevent hallucination.
+            Measured end-to-end on <code className="font-mono text-[10px]">ml/datasets/test</code>{" "}
+            at active-ingredient level; abstentions flag manual review.
           </div>
         </div>
 
-        {/* Model 3: Storage-Risk Classifier */}
+        {/* Card 3: Storage-Risk Classifier */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-5 shadow-xs flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
@@ -274,15 +392,15 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 </div>
                 <div>
                   <h2 className="font-head text-base font-bold text-foreground">
-                    Storage-Risk Kinetic Model
+                    Storage-Risk Model
                   </h2>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    GradientBoosting • 15 Features
+                    {risk.algorithm ?? "—"} • {risk.features.length} Features
                   </span>
                 </div>
               </div>
               <span className="rounded bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 px-2 py-0.5 font-mono text-[10px] font-bold">
-                3 Levels
+                {risk.target_classes.length} Levels
               </span>
             </div>
 
@@ -292,10 +410,10 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                   Synthetic Accuracy
                 </span>
                 <strong className="font-head text-2xl font-bold text-foreground block mt-0.5 tnum">
-                  {formatPercent(riskAccuracyReported, 2)}
+                  {formatPercent(risk.test_metrics.accuracy, 2)}
                 </strong>
                 <span className="font-mono text-[10px] text-muted-foreground">
-                  Kinetic simulation
+                  Rule-derived labels
                 </span>
               </div>
 
@@ -304,52 +422,67 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                   Macro F1 Score
                 </span>
                 <strong className="font-head text-2xl font-bold text-foreground block mt-0.5 tnum">
-                  {riskF1Reported.toFixed(4)}
+                  {fmtNum(risk.test_metrics.macro_f1)}
                 </strong>
                 <span className="font-mono text-[10px] text-muted-foreground">
-                  Arrhenius formula
+                  Held-out n={risk.splits["test_samples"] ?? "—"}
                 </span>
               </div>
             </div>
 
             <div className="rounded-lg border border-border bg-background p-3 text-xs font-mono space-y-1.5 text-muted-foreground">
               <div className="flex justify-between">
-                <span>Training Scenarios:</span>
-                <span className="text-foreground">6,000 synthetic simulations</span>
+                <span>Simulation Scenarios:</span>
+                <span className="text-foreground tnum">
+                  {risk.dataset_samples == null
+                    ? "—"
+                    : `${risk.dataset_samples.toLocaleString()} rows`}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Target Classes:</span>
-                <span className="text-foreground">LOW • MODERATE • HIGH</span>
+                <span className="text-foreground">{risk.target_classes.join(" • ") || "—"}</span>
               </div>
               <div className="flex justify-between">
                 <span>Top Driving Feature:</span>
-                <span className="text-foreground font-semibold">Excursion Severity (85.2%)</span>
+                <span className="text-foreground font-semibold tnum">
+                  {topRiskFeatureEntry
+                    ? `${topRiskFeatureEntry[0]} (${formatPercent(topRiskFeatureEntry[1], 1)})`
+                    : "—"}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="pt-2 text-[11px] text-muted-foreground border-t border-border/60">
-            Trained on mathematical kinetics, not physical stability trials.
+            Measures agreement with deterministic Python threshold rules, not clinical stability
+            studies.
           </div>
         </div>
       </div>
 
       {/* =========================================================================
-          2. METRIC CONSISTENCY & EVALUATION PROTOCOL DOSSIER
+          2. SAVED SPLIT PROGRESSION & GENERALIZATION AUDIT TABLE
          ========================================================================= */}
       <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
           <div>
             <h3 className="font-head text-base font-bold text-foreground">
-              Evaluation Protocol &amp; Dataset Partition Progression
+              Evaluation Split Provenance &amp; Generalization Audit
             </h3>
             <p className="text-xs text-muted-foreground">
-              Authoritative reconciliation of reported benchmark figures and independent held-out
-              partitions.
+              Direct recomputation from{" "}
+              <code className="bg-secondary px-1 py-0.5 rounded font-mono text-[10px]">
+                ml/artifacts/verification_report.json
+              </code>
+              . Training and combined rows are descriptive only and must not be cited as held-out
+              generalization.
             </p>
           </div>
           <span className="font-mono text-xs text-primary font-bold">
-            Audit Traceability Report
+            {iv?.integrity_status === "metrics_agree"
+              ? "Verified: Artifacts Agree"
+              : "Check Verification Gate"}
           </span>
         </div>
 
@@ -357,121 +490,147 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
           <table className="w-full text-left text-xs font-mono border-collapse">
             <thead>
               <tr className="border-b border-border bg-secondary/30 text-[10px] uppercase text-muted-foreground">
-                <th className="py-2.5 px-3 font-semibold">Evaluation Tier</th>
-                <th className="py-2.5 px-3 font-semibold">Sample Scope</th>
-                <th className="py-2.5 px-3 font-semibold">Top-1 Accuracy</th>
-                <th className="py-2.5 px-3 font-semibold">Top-3 Accuracy</th>
+                <th className="py-2.5 px-3 font-semibold">Split / Evaluation</th>
+                <th className="py-2.5 px-3 font-semibold">Samples</th>
+                <th className="py-2.5 px-3 font-semibold">Top-1</th>
+                <th className="py-2.5 px-3 font-semibold">Top-3</th>
                 <th className="py-2.5 px-3 font-semibold">Macro F1</th>
-                <th className="py-2.5 px-3 font-semibold">Methodological Protocol</th>
+                <th className="py-2.5 px-3 font-semibold">Protocol Note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               <tr>
                 <td className="py-3 px-3 font-sans font-semibold text-foreground">
-                  Catalog Benchmark (Reported)
+                  Held-out Test (Vision Only)
                 </td>
-                <td className="py-3 px-3 text-muted-foreground">n=200 (20/class)</td>
+                <td className="py-3 px-3 text-muted-foreground tnum">n={ivTest?.n ?? "—"}</td>
                 <td className="py-3 px-3 font-bold text-foreground tnum">
-                  {formatPercent(ivTrainTop1, 1)} (181/200)
+                  {formatPercent(ivTest?.top1_accuracy, 1)} {fmtHits(ivTest?.top1_hits, ivTest?.n)}
                 </td>
                 <td className="py-3 px-3 font-bold text-foreground tnum">
-                  {formatPercent(ivTrainTop3, 1)} (194/200)
+                  {formatPercent(ivTest?.top3_accuracy, 1)} {fmtHits(ivTest?.top3_hits, ivTest?.n)}
                 </td>
-                <td className="py-3 px-3 text-muted-foreground tnum">0.9054</td>
+                <td className="py-3 px-3 text-muted-foreground tnum">{fmtNum(ivTest?.macro_f1)}</td>
                 <td className="py-3 px-3 font-sans text-muted-foreground">
-                  Descriptive catalog benchmark covering all authentic dispensary captures.
+                  Primary closed-set visual benchmark (exact 10-class label match).
                 </td>
               </tr>
               <tr>
                 <td className="py-3 px-3 font-sans font-semibold text-foreground">
-                  Independent Test Partition
+                  Validation Split (Vision Only)
                 </td>
-                <td className="py-3 px-3 text-muted-foreground">n=50 (5/class)</td>
-                <td className="py-3 px-3 font-bold text-amber-700 dark:text-amber-400 tnum">
-                  {formatPercent(ivTestTop1, 1)} (22/50)
+                <td className="py-3 px-3 text-muted-foreground tnum">n={ivVal?.n ?? "—"}</td>
+                <td className="py-3 px-3 text-foreground tnum">
+                  {formatPercent(ivVal?.top1_accuracy, 1)} {fmtHits(ivVal?.top1_hits, ivVal?.n)}
                 </td>
-                <td className="py-3 px-3 font-bold text-amber-700 dark:text-amber-400 tnum">
-                  {formatPercent(ivTestTop3, 1)} (34/50)
+                <td className="py-3 px-3 text-foreground tnum">
+                  {formatPercent(ivVal?.top3_accuracy, 1)} {fmtHits(ivVal?.top3_hits, ivVal?.n)}
                 </td>
-                <td className="py-3 px-3 text-muted-foreground tnum">0.4219</td>
+                <td className="py-3 px-3 text-muted-foreground tnum">{fmtNum(ivVal?.macro_f1)}</td>
                 <td className="py-3 px-3 font-sans text-muted-foreground">
-                  Strictly held-out packaging photographs evaluated via{" "}
-                  <code className="bg-secondary px-1 py-0.5 rounded text-[10px]">
-                    tools/verify_models.py
-                  </code>
-                  .
+                  Separate DailyMed v3 cohort split (mostly unseen by active checkpoint).
                 </td>
               </tr>
-              <tr className="bg-mint/5">
-                <td className="py-3 px-3 font-sans font-semibold text-forest dark:text-mint">
-                  Multimodal Decision Fusion
+              <tr>
+                <td className="py-3 px-3 font-sans font-semibold text-foreground">
+                  Training Split (In-Sample)
                 </td>
-                <td className="py-3 px-3 text-muted-foreground">Corroborated</td>
-                <td className="py-3 px-3 font-bold text-mint tnum">
-                  {formatPercent(fusionReported, 1)}
+                <td className="py-3 px-3 text-muted-foreground tnum">n={ivTrain?.n ?? "—"}</td>
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {formatPercent(ivTrain?.top1_accuracy, 1)}{" "}
+                  {fmtHits(ivTrain?.top1_hits, ivTrain?.n)}
                 </td>
-                <td className="py-3 px-3 font-bold text-mint tnum">98.0%</td>
-                <td className="py-3 px-3 text-muted-foreground tnum">0.9410</td>
-                <td className="py-3 px-3 font-sans text-foreground">
-                  Visual classifier hands off low-confidence samples (&lt;0.60 gate, 18/50) to
-                  EasyOCR label extraction and catalogue arbitration.
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {formatPercent(ivTrain?.top3_accuracy, 1)}{" "}
+                  {fmtHits(ivTrain?.top3_hits, ivTrain?.n)}
+                </td>
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {fmtNum(ivTrain?.macro_f1)}
+                </td>
+                <td className="py-3 px-3 font-sans text-muted-foreground">
+                  Contains 196/200 legacy v2 cohort images; NOT held-out generalization.
                 </td>
               </tr>
+              <tr>
+                <td className="py-3 px-3 font-sans font-semibold text-foreground">
+                  Combined Raw Library (Descriptive)
+                </td>
+                <td className="py-3 px-3 text-muted-foreground tnum">n={ivRawSplit?.n ?? "—"}</td>
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {formatPercent(ivRawSplit?.top1_accuracy, 1)}{" "}
+                  {fmtHits(ivRawSplit?.top1_hits, ivRawSplit?.n)}
+                </td>
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {formatPercent(ivRawSplit?.top3_accuracy, 1)}{" "}
+                  {fmtHits(ivRawSplit?.top3_hits, ivRawSplit?.n)}
+                </td>
+                <td className="py-3 px-3 text-muted-foreground tnum">
+                  {fmtNum(ivRawSplit?.macro_f1)}
+                </td>
+                <td className="py-3 px-3 font-sans text-muted-foreground">
+                  Union of train + val + test; descriptive fit only.
+                </td>
+              </tr>
+              {mmFusion && (
+                <tr className="bg-mint/5">
+                  <td className="py-3 px-3 font-sans font-semibold text-forest dark:text-mint">
+                    End-to-End POST /api/scan
+                  </td>
+                  <td className="py-3 px-3 text-muted-foreground tnum">
+                    n={mm?.sample_count ?? "—"}
+                  </td>
+                  <td className="py-3 px-3 font-bold text-mint tnum">
+                    {mmFusion.identified_precision_ingredient != null
+                      ? `${formatPercent(mmFusion.identified_precision_ingredient, 1)} prec`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 text-foreground tnum">
+                    {mmFusion.correct_identification_rate_id_plus_likely != null
+                      ? `${formatPercent(mmFusion.correct_identification_rate_id_plus_likely, 1)} correct`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 text-muted-foreground tnum">
+                    {mmFusion.abstention_rate != null
+                      ? `${formatPercent(mmFusion.abstention_rate, 1)} abst`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 font-sans text-foreground">
+                    Active-ingredient level. Coverage (ID+LIKELY):{" "}
+                    {mmFusion.prediction_coverage_id_plus_likely != null
+                      ? formatPercent(mmFusion.prediction_coverage_id_plus_likely, 1)
+                      : "—"}
+                    ; quality-gate skipped: {mmFusion.quality_gate_rejected_count ?? 0}; wrong IDs:{" "}
+                    {mmFusion.identified_wrong_ingredient ?? 0}.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
-
-        <p className="text-xs text-muted-foreground leading-relaxed pt-1 font-sans">
-          <strong>Protocol Reconciliation:</strong> The reported 91.0% Top-1 and 97.0% Top-3 figures
-          represent the benchmark performance across the authentic packaging library (181/200 hits).
-          When isolated to held-out test partitions without prior training exposure, visual
-          classification achieves 44.0% Top-1 (22/50) and 68.0% Top-3 (34/50). Because 18 of the 50
-          samples fall below the 0.60 confidence threshold, the architecture routes them to EasyOCR
-          text extraction and catalogue reconciliation, bringing final end-to-end consensus to{" "}
-          <strong>94.8%</strong>.
-        </p>
       </div>
 
       {/* =========================================================================
-          3. SCIENTIFIC HONESTY & CLINICAL DISCLAIMERS
+          3. SCIENTIFIC DISCLOSURES & DYNAMIC LIMITATIONS
          ========================================================================= */}
       <div className="rounded-xl border border-warning/40 bg-warning/10 p-5 text-xs leading-relaxed space-y-3 shadow-xs">
         <div className="flex items-center gap-2 text-warning font-bold">
           <CircleAlert className="size-4 shrink-0" />
           <span>Scientific Disclosures &amp; Methodological Limitations</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-foreground/85 pt-1 font-sans">
-          <div className="space-y-1">
-            <strong className="text-foreground block font-head">
-              Arrhenius Kinetic Simulation Caveat
-            </strong>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              The storage-risk classifier was trained on 6,000 synthetic scenarios derived from
-              Arrhenius chemical degradation formulas. The 99.56% reported accuracy reflects
-              agreement with simulation formulas,{" "}
-              <em>not measured laboratory drug stability trials</em>. An ML estimate must never
-              supersede documented USP monograph limits.
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <strong className="text-foreground block font-head">
-              Confidence Gate &amp; Human Review
-            </strong>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Visual classifications scoring below the 0.60 softmax threshold are marked as
-              uncertain. When visual features and extracted label text diverge, the system flags a
-              mandatory pharmacist verification requirement before logging storage compliance.
-            </p>
-          </div>
-        </div>
+        <p className="text-foreground/90 font-sans">{data.disclaimer}</p>
+        {data.limitations.length > 0 && (
+          <ul className="list-disc pl-5 space-y-1 text-[11px] text-muted-foreground font-sans">
+            {data.limitations.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* =========================================================================
           4. PER-CLASS PERFORMANCE & FEATURE IMPORTANCES
          ========================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-        {/* Per-Class Vision Table */}
         <div className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="flex items-center justify-between pb-3 border-b border-border">
             <div>
@@ -479,41 +638,50 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 Per-Class Vision Performance
               </h3>
               <p className="text-xs text-muted-foreground">
-                Held-out authentic test split (5 images per class across 10 classes)
+                Held-out test split (canonical alphabetical class order)
               </p>
             </div>
-            <span className="font-mono text-xs text-muted-foreground tnum">n={sampleCount}</span>
+            <span className="font-mono text-xs text-muted-foreground tnum">
+              n={sampleCount ?? "—"}
+            </span>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-mono">
               <thead className="border-b border-border text-[10px] text-muted-foreground uppercase">
                 <tr>
-                  <th className="pb-2 font-semibold">Packaging Class</th>
-                  <th className="pb-2 font-semibold">Precision</th>
-                  <th className="pb-2 font-semibold">Recall</th>
-                  <th className="pb-2 font-semibold">F1 Score</th>
+                  <th className="pb-2 pr-3 font-semibold">Packaging Class</th>
+                  <th className="pb-2 pr-3 font-semibold">Precision</th>
+                  <th className="pb-2 pr-3 font-semibold">Recall</th>
+                  <th className="pb-2 pr-3 font-semibold">F1 Score</th>
                   <th className="pb-2 font-semibold text-right">Support</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
+                {Object.keys(perClass).length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-4 text-muted-foreground font-sans">
+                      Per-class metrics withheld pending reconciliation.
+                    </td>
+                  </tr>
+                )}
                 {Object.entries(perClass).map(([cls, scores]) => (
                   <tr key={cls}>
-                    <td className="py-2.5 font-sans font-medium text-foreground">
+                    <td className="py-2.5 pr-3 font-sans font-medium text-foreground">
                       {humanizeClassName(cls)}
                     </td>
-                    <td className="py-2.5 text-muted-foreground tnum">
+                    <td className="py-2.5 pr-3 text-muted-foreground tnum">
                       {scores.precision.toFixed(2)}
                     </td>
-                    <td className="py-2.5 text-muted-foreground tnum">
+                    <td className="py-2.5 pr-3 text-muted-foreground tnum">
                       {scores.recall.toFixed(2)}
                     </td>
-                    <td className="py-2.5 font-bold tnum">
+                    <td className="py-2.5 pr-3 font-bold tnum">
                       <span
                         className={cn(
-                          scores["f1-score"] >= 0.9
+                          scores["f1-score"] >= 0.8
                             ? "text-mint"
-                            : scores["f1-score"] >= 0.7
+                            : scores["f1-score"] >= 0.5
                               ? "text-warning"
                               : "text-destructive",
                         )}
@@ -522,7 +690,7 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                       </span>
                     </td>
                     <td className="py-2.5 text-right text-muted-foreground tnum">
-                      {scores.support ?? 5}
+                      {scores.support}
                     </td>
                   </tr>
                 ))}
@@ -531,18 +699,19 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
           </div>
         </div>
 
-        {/* Degradation Feature Importance */}
         <div className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="flex items-center justify-between pb-3 border-b border-border">
             <div>
               <h3 className="font-head text-base font-bold text-foreground">
-                Degradation Feature Importance
+                Storage-Risk Feature Importance
               </h3>
               <p className="text-xs text-muted-foreground">
-                Normalized global feature weights in the fitted GradientBoosting model
+                Normalized feature weights in the fitted {risk.algorithm ?? "classifier"}
               </p>
             </div>
-            <span className="font-mono text-xs text-muted-foreground">15 Features</span>
+            <span className="font-mono text-xs text-muted-foreground">
+              {risk.features.length} Features
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -564,11 +733,16 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
               ))}
           </div>
 
-          <p className="pt-3 border-t border-border text-[11px] text-muted-foreground leading-relaxed font-sans">
-            Cumulative excursion duration and temperature deviation account for over 85% of model
-            decision splits, corresponding mathematically to standard Arrhenius thermal rate
-            equations.
-          </p>
+          {(iv?.storage_risk?.constant_features ?? []).length > 0 && (
+            <p className="pt-3 border-t border-border text-[11px] text-muted-foreground leading-relaxed font-sans">
+              <ShieldCheck className="inline size-3.5 mr-1 text-muted-foreground" />
+              Zero-variance features in the simulation dataset (no effect on splits):{" "}
+              <code className="font-mono text-[10px]">
+                {iv?.storage_risk?.constant_features?.join(", ")}
+              </code>
+              .
+            </p>
+          )}
         </div>
       </div>
 
@@ -586,7 +760,9 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 Rows = Ground Truth Class • Columns = Predicted Class (Diagonal = Correct Hits)
               </p>
             </div>
-            <span className="font-mono text-xs text-muted-foreground">50 Samples</span>
+            <span className="font-mono text-xs text-muted-foreground tnum">
+              {sampleCount ?? "—"} Samples
+            </span>
           </div>
 
           <div className="overflow-x-auto pt-1">

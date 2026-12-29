@@ -39,6 +39,24 @@ PACKAGING_BOILERPLATE = {
     "U", "USP", "BP", "EP", "IP", "RX", "ONLY", "EXP", "LOT", "BATCH", "DATE",
     "MFG", "FOR", "BY", "EACH", "CONTAINS", "KEEP", "OUT", "OF", "REACH",
     "CHILDREN", "STORE", "BELOW", "PROTECT", "FROM", "LIGHT", "MOISTURE",
+    # Therapeutic class, Drug Facts headers, and clinical indication words
+    "ANTIHISTAMINE", "ANALGESIC", "ANTIPYRETIC", "ANTIBIOTIC", "ANTIBACTERIAL",
+    "ANTIINFLAMMATORY", "DECONGESTANT", "EXPECTORANT", "SUPPRESSANT", "LAXATIVE",
+    "ALLERGY", "RELIEF", "RELIEVER", "RELIEVING", "REDUCER", "FEVER", "PAIN",
+    "COLD", "FLU", "COUGH", "SINUS", "EXTRA", "EASY", "SWALLOW",
+    "FACTS", "PURPOSE", "USES", "WARNINGS", "DIRECTIONS", "ACTIVE", "INACTIVE",
+    "INGREDIENT", "INGREDIENTS", "ORIGINAL", "PRESCRIPTION", "STRENGTH",
+    "SYMPTOMS", "TEMPORARILY", "RELIEVES", "QUESTIONS", "DISTRIBUTED",
+    "INFECTION", "INFECTIONS", "INFECTIOUS", "DOSAGE", "FREQUENCY", "DURATION", "DURATIONS",
+    "USUAL", "DOSE", "SINGLE", "EVERY", "HOURS", "DAYS", "WEEKS", "MONTHS",
+    "SKIN", "BONE", "JOINT", "STRUCTURE", "DIARRHEA", "TYPHOID", "PLAGUE",
+    "ANTHRAX", "SINUSITIS", "CYSTITIS", "PROSTATITIS", "URETHRAL", "CERVICAL",
+    "URINARY", "RESPIRATORY", "TRACT", "COMPLICATED", "UNCOMPLICATED",
+    "ACUTE", "CHRONIC", "EXPOSURE", "POST", "STING", "MEDICATED", "DRUG", "DRUGS",
+    # Common English stopwords so multi-word phrases never match on connectors like "AND"
+    "AND", "THE", "WITH", "THAT", "THIS", "ARE", "WAS", "INTO", "OVER", "UNDER",
+    "THAN", "THEN", "WHEN", "WHERE", "WHO", "MAY", "CAN", "WILL", "ALL", "ANY",
+    "PER", "MORE", "LESS", "SUCH", "LIKE", "OTHER", "YOUR", "HAVE", "ALSO", "NOT",
 }
 
 # RxNorm Terminology Normalization & Brand/Generic Cross-Walks (Section 6 & 21)
@@ -225,6 +243,15 @@ class KnowledgeBaseRetriever:
                     final_score += 0.04
                     cand["manufacturer_match"] = True
 
+            # Multi-ingredient completeness penalty applied consistently to FTS5 candidates too
+            if extracted_ingredients and len(extracted_ingredients) > 1:
+                ext_norm_set = set(parse_ingredient_tokens(extracted_ingredients))
+                cand_norm_set = set(parse_ingredient_tokens(cand.get("active_ingredients", [])))
+                if ext_norm_set and cand_norm_set:
+                    missing_ext = ext_norm_set - cand_norm_set
+                    if missing_ext:
+                        final_score -= 0.20 * len(missing_ext)
+
             cand["retrieval_score"] = round(max(0.10, min(final_score, 0.99)), 4)
 
         ranked.sort(key=lambda x: x.get("retrieval_score", 0.0), reverse=True)
@@ -321,18 +348,30 @@ class KnowledgeBaseRetriever:
                 base_score = 0.88 if not is_variant else 0.82
 
                 # Verify token similarity with title, generic, or brand at word level
+                # using ONLY identity-bearing query words (never boilerplate substrings like "DRUG").
                 def _word_sim(target_text: Optional[str]) -> float:
                     if not target_text:
                         return 0.0
-                    target_words = re.findall(r"[A-Za-z0-9]+", target_text.upper())
+                    target_words = [
+                        w for w in re.findall(r"[A-Za-z0-9]+", target_text.upper())
+                        if w not in PACKAGING_BOILERPLATE and not w.isdigit()
+                    ]
                     if not target_words:
                         return 0.0
-                    tok_u = sanitized.upper()
-                    if tok_u in target_words:
+                    query_u = " ".join(w.upper() for w in words)
+                    if query_u in target_words:
                         return 1.0
-                    if len(tok_u) >= 4 and any(tok_u in tw or tw in tok_u for tw in target_words if len(tw) >= 4):
-                        return 0.95
-                    return max(difflib.SequenceMatcher(None, tok_u, tw).ratio() for tw in target_words)
+                    if len(words) == 1:
+                        tok_u = words[0].upper()
+                        if len(tok_u) >= 4 and any(tok_u in tw or tw in tok_u for tw in target_words if len(tw) >= 4):
+                            return 0.95
+                        return max(difflib.SequenceMatcher(None, tok_u, tw).ratio() for tw in target_words)
+                    # Multi-word query: require strong per-word coverage rather than matching 1 word.
+                    best_per_word = [
+                        max(difflib.SequenceMatcher(None, qw.upper(), tw).ratio() for tw in target_words)
+                        for qw in words
+                    ]
+                    return sum(best_per_word) / len(best_per_word)
 
                 sim_name = _word_sim(rec["medicine_name"])
                 sim_gen = _word_sim(rec["generic_name"])
@@ -486,6 +525,7 @@ def check_exact_product_match(
     extracted_strength: Optional[str],
     extracted_dosage_form: Optional[str],
     extracted_release_type: Optional[str] = None,
+    require_ingredient_evidence: bool = False,
 ) -> Tuple[bool, List[str]]:
     """
     Deterministic gate that evaluates whether a candidate record satisfies the strict
@@ -493,6 +533,8 @@ def check_exact_product_match(
 
     Checks:
     1. Active Ingredient Completeness: candidate must contain all extracted ingredients and NO extra unmentioned ingredients.
+       When require_ingredient_evidence=True, an empty extracted_ingredients list fails the gate explicitly so
+       generic/dosing-table/therapeutic-class text hits cannot be promoted to IDENTIFIED without ingredient grounding.
     2. Strength Equivalence: normalized candidate strength must match extracted packaging strength.
     3. Dosage Form Compatibility: candidate dosage form must match extracted packaging dosage form.
     4. Release Profile Compatibility: sustained release (SR/ER/CR/DR) must not be confirmed as immediate release.
@@ -521,11 +563,11 @@ def check_exact_product_match(
     cand_set = set(cand_tokens)
 
     # 1. Ingredient set comparison
-    if extracted_ingredients:
-        ext_tokens = parse_ingredient_tokens(extracted_ingredients)
-        ext_set = set(ext_tokens)
+    ext_tokens = parse_ingredient_tokens(extracted_ingredients) if extracted_ingredients else []
+    ext_set = set(ext_tokens)
 
-        if ext_set and cand_set:
+    if ext_set:
+        if cand_set:
             missing = ext_set - cand_set
             extra = cand_set - ext_set
 
@@ -533,8 +575,10 @@ def check_exact_product_match(
                 reasons.append(f"Missing active ingredient(s) on candidate: {', '.join(sorted(list(missing)))}")
             if extra:
                 reasons.append(f"Candidate contains unmentioned active ingredient(s): {', '.join(sorted(list(extra)))}")
-        elif ext_set and not cand_set:
+        else:
             reasons.append("Candidate active ingredients unknown or incomplete")
+    elif require_ingredient_evidence:
+        reasons.append("No active ingredient identified in packaging text to corroborate this candidate")
 
     # 2. Strength comparison
     if extracted_strength and cand_str:

@@ -46,7 +46,7 @@ export const Route = createFileRoute("/assessment")({
       {
         name: "description",
         content:
-          "Dual-track storage excursion assessment: evaluate observed temperature exposures against pharmacopeial monograph bounds and kinetic degradation risk.",
+          "Dual-track storage excursion assessment: evaluate observed temperature exposures against documented monograph bounds and a simulation-trained ML risk estimate.",
       },
       { property: "og:title", content: "Storage Assessment — MediShelf AI" },
     ],
@@ -216,9 +216,11 @@ function AssessmentPage() {
 
   const result = assess.data;
 
-  const minLimit = selected?.storage_min_temperature ?? 20;
-  const maxLimit = selected?.storage_max_temperature ?? 25;
-  const isColdChain = maxLimit <= 8;
+  const hasQuantLimits =
+    selected?.storage_min_temperature != null && selected?.storage_max_temperature != null;
+  const minLimit = selected?.storage_min_temperature ?? null;
+  const maxLimit = selected?.storage_max_temperature ?? null;
+  const isColdChain = maxLimit != null && maxLimit <= 8;
 
   return (
     <AppShell>
@@ -230,16 +232,16 @@ function AssessmentPage() {
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
               <span className="size-2 rounded-full bg-mint" />
-              <span>Thermal Kinetic Compliance Workbench</span>
+              <span>Storage Compliance Workbench</span>
               <span>•</span>
-              <span>Deterministic USP Monograph Rules + GBDT Kinetics</span>
+              <span>Deterministic Monograph Rules + Simulation-Trained GBDT</span>
             </div>
             <h1 className="font-head text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
               Storage Assessment
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl font-sans">
-              Evaluate observed temperature excursions against official monograph boundaries and
-              kinetic degradation risk models.
+              Evaluate observed temperature excursions against documented monograph boundaries and a
+              separate simulation-trained ML risk model.
             </p>
           </div>
 
@@ -312,9 +314,10 @@ function AssessmentPage() {
                           </span>
                         </div>
                         <span className="font-mono text-[10px] text-primary shrink-0 ml-2">
-                          {med.storage_min_temperature != null
+                          {med.storage_min_temperature != null &&
+                          med.storage_max_temperature != null
                             ? `${med.storage_min_temperature}–${med.storage_max_temperature}°C`
-                            : "CRT"}
+                            : "No limits"}
                         </span>
                       </button>
                     ))}
@@ -338,7 +341,7 @@ function AssessmentPage() {
                         {med.storage_min_temperature !== null &&
                         med.storage_max_temperature !== null
                           ? `${med.storage_min_temperature}°C to ${med.storage_max_temperature}°C`
-                          : "CRT"}
+                          : "Limits unavailable"}
                         )
                       </option>
                     ))}
@@ -353,19 +356,26 @@ function AssessmentPage() {
                       <span
                         className={cn(
                           "font-bold",
-                          isColdChain ? "text-sky-700 dark:text-sky-300" : "text-primary",
+                          !hasQuantLimits
+                            ? "text-muted-foreground"
+                            : isColdChain
+                              ? "text-sky-700 dark:text-sky-300"
+                              : "text-primary",
                         )}
                       >
-                        {isColdChain ? "Strict Cold Chain" : "Controlled Room Temp"}
+                        {!hasQuantLimits
+                          ? "Quantitative Limits Unavailable"
+                          : isColdChain
+                            ? "Strict Cold Chain"
+                            : "Controlled Room Temp"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
                       <span>Monograph Limits:</span>
                       <strong className="text-foreground font-mono tnum">
-                        {selected.storage_min_temperature !== null &&
-                        selected.storage_max_temperature !== null
-                          ? `${selected.storage_min_temperature}°C to ${selected.storage_max_temperature}°C`
-                          : "20°C to 25°C"}
+                        {hasQuantLimits
+                          ? `${minLimit}°C to ${maxLimit}°C`
+                          : "Not quantified in source"}
                       </strong>
                     </div>
                   </div>
@@ -547,8 +557,10 @@ function AssessmentPage() {
                   >
                     {isColdChain ? "2°C–8°C (Cold Chain)" : "2°C"}
                   </span>
-                  <span className={cn(!isColdChain ? "text-primary font-bold" : "")}>
-                    {!isColdChain ? "20°C–25°C (CRT)" : "25°C"}
+                  <span
+                    className={cn(hasQuantLimits && !isColdChain ? "text-primary font-bold" : "")}
+                  >
+                    {!hasQuantLimits ? "20°C" : !isColdChain ? "20°C–25°C (CRT)" : "25°C"}
                   </span>
                   <span>40°C</span>
                   <span>50°C</span>
@@ -559,12 +571,20 @@ function AssessmentPage() {
                   {/* Freezing zone (-10 to 0) -> 0 to 16.6% */}
                   <div className="absolute left-0 top-0 bottom-0 w-[16.6%] bg-blue-100 dark:bg-blue-950/60 border-r border-blue-200 dark:border-blue-900" />
 
-                  {/* Cold chain zone (2 to 8) -> 20% to 30% */}
-                  {isColdChain ? (
-                    <div className="absolute left-[20%] top-0 bottom-0 w-[10%] bg-sky-200 dark:bg-sky-900/60 border-x border-sky-400" />
-                  ) : (
-                    /* Controlled room temperature zone (20 to 25) -> 50% to 58.3% */
-                    <div className="absolute left-[50%] top-0 bottom-0 w-[8.3%] bg-emerald-200 dark:bg-emerald-900/60 border-x border-emerald-400" />
+                  {/* Documented target zone (only rendered when source provides quantitative bounds) */}
+                  {hasQuantLimits && minLimit !== null && maxLimit !== null && (
+                    <div
+                      className={cn(
+                        "absolute top-0 bottom-0 border-x",
+                        isColdChain
+                          ? "bg-sky-200 dark:bg-sky-900/60 border-sky-400"
+                          : "bg-emerald-200 dark:bg-emerald-900/60 border-emerald-400",
+                      )}
+                      style={{
+                        left: `${Math.min(Math.max(((minLimit + 10) / 60) * 100, 0), 100)}%`,
+                        width: `${Math.min(Math.max(((maxLimit - minLimit) / 60) * 100, 2), 100)}%`,
+                      }}
+                    />
                   )}
 
                   {/* Observed Cursor Needle */}
@@ -609,7 +629,7 @@ function AssessmentPage() {
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
                   Select a medicine monograph, set the observed exposure temperature and duration,
                   and click &ldquo;Evaluate Excursion&rdquo; to test against monograph limits and
-                  the kinetic GBDT model.
+                  the simulation-trained GBDT model.
                 </p>
               </div>
             )}
@@ -618,8 +638,32 @@ function AssessmentPage() {
               <div className="rounded-xl border border-border bg-card p-12 text-center space-y-3 shadow-xs">
                 <div className="size-8 rounded-full border-2 border-mint border-t-transparent animate-spin mx-auto" />
                 <p className="font-mono text-xs uppercase tracking-wider text-primary font-bold">
-                  Evaluating Monograph Compliance & GBDT Kinetic Model...
+                  Evaluating Monograph Compliance &amp; ML Risk Estimate...
                 </p>
+              </div>
+            )}
+
+            {assess.isError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/40 bg-destructive/10 p-5 text-xs space-y-2 shadow-xs"
+              >
+                <div className="flex items-center gap-2 text-destructive font-bold">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  <span>Assessment Request Failed</span>
+                </div>
+                <p className="text-foreground/85 leading-relaxed">
+                  {assess.error instanceof ApiError
+                    ? assess.error.message
+                    : "Could not evaluate storage excursion. Verify the backend API is running and retry."}
+                </p>
+                <Button
+                  variant="outline"
+                  className="h-8 px-3 text-xs border-border bg-card"
+                  onClick={runAssessment}
+                >
+                  Retry Assessment
+                </Button>
               </div>
             )}
 
@@ -658,8 +702,8 @@ function DualTrackResultsCanvas({
           </div>
           <p className="text-muted-foreground leading-relaxed">
             The observed conditions breached the documented USP boundary, causing deterministic
-            compliance to <strong>FAIL</strong>. However, because exposure was brief, the kinetic
-            degradation model predicted LOW degradation probability. Deterministic USP compliance
+            compliance to <strong>FAIL</strong>. However, because exposure was brief, the
+            simulation-trained ML model predicted LOW risk. Deterministic monograph compliance
             remains the binding release rule:{" "}
             <strong>
               an ML model estimate must never override a documented storage boundary violation
@@ -689,12 +733,18 @@ function DualTrackResultsCanvas({
               <span
                 className={cn(
                   "rounded px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase",
-                  compliance.is_compliant
+                  compliance.is_compliant === true
                     ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                    : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
+                    : compliance.is_compliant === false
+                      ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                      : "bg-secondary text-muted-foreground",
                 )}
               >
-                {compliance.is_compliant ? "Compliant (PASS)" : "Breached (FAIL)"}
+                {compliance.is_compliant === true
+                  ? "Compliant (PASS)"
+                  : compliance.is_compliant === false
+                    ? "Breached (FAIL)"
+                    : "Insufficient Data"}
               </span>
             </div>
             <h3 className="font-head text-base font-bold text-foreground mt-2">
@@ -708,7 +758,7 @@ function DualTrackResultsCanvas({
               <strong className="text-foreground tnum">
                 {storage.min_temperature !== null && storage.max_temperature !== null
                   ? `${storage.min_temperature}°C to ${storage.max_temperature}°C`
-                  : "Standard Monograph CRT"}
+                  : "Not quantified in source"}
               </strong>
             </div>
             <div className="flex justify-between">
@@ -719,25 +769,27 @@ function DualTrackResultsCanvas({
                   compliance.temp_deviation ? "text-destructive" : "text-foreground font-medium",
                 )}
               >
-                {compliance.temp_deviation ? `${compliance.temp_deviation}°C` : "0.0°C"}
+                {compliance.temp_deviation === null || compliance.temp_deviation === undefined
+                  ? "—"
+                  : `${compliance.temp_deviation}°C`}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Track B: Machine-Learning Kinetic Risk */}
+        {/* Track B: Machine-Learning Risk Estimate */}
         <div
           className={cn(
             "rounded-xl border p-5 space-y-4 shadow-xs",
-            riskTheme.border,
-            riskTheme.bg,
+            risk.level ? riskTheme.border : "border-border",
+            risk.level ? riskTheme.bg : "bg-card",
           )}
         >
           <div className="flex items-center justify-between pb-3 border-b border-border/60">
             <div className="flex items-center gap-2">
               <Brain className="size-4 text-primary" />
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-foreground">
-                Track B: Kinetic ML Risk
+                Track B: Simulated ML Risk
               </span>
             </div>
             <span className="font-mono text-[10px] text-muted-foreground">GBDT Model</span>
@@ -755,16 +807,26 @@ function DualTrackResultsCanvas({
                 {risk.level ?? "UNAVAILABLE"}
               </span>
             </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className={cn("font-head text-2xl font-bold", riskTheme.text)}>
-                {risk.level} RISK
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+              <span
+                className={cn(
+                  "font-head text-2xl font-bold",
+                  risk.level ? riskTheme.text : "text-muted-foreground",
+                )}
+              >
+                {risk.level ? `${risk.level} RISK` : "UNAVAILABLE"}
               </span>
               <span className="font-mono text-xs text-muted-foreground tnum">
                 {risk.confidence !== null
-                  ? `${formatPercent(risk.confidence, 1)} Confidence`
+                  ? `${formatPercent(risk.confidence, 1)} Score`
                   : "No estimate"}
               </span>
             </div>
+            {!risk.is_available && risk.unavailable_reason && (
+              <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                {risk.unavailable_reason}
+              </p>
+            )}
           </div>
 
           {risk.probabilities && (
@@ -791,11 +853,11 @@ function DualTrackResultsCanvas({
         </div>
       </div>
 
-      {/* Top Feature Importance Weights & Arrhenius Caveat */}
+      {/* Top Feature Importance Weights & Simulation Provenance Caveat */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4 shadow-xs">
         <div className="flex items-center justify-between pb-2 border-b border-border">
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-            Top Driving Features in Degradation Estimation
+            Top Driving Features in Risk Estimation
           </span>
           <span className="font-mono text-[10px] text-muted-foreground">
             Feature Weights (15 Inputs)
@@ -823,13 +885,14 @@ function DualTrackResultsCanvas({
           </div>
         )}
 
-        {/* Scientific HonProvenance Disclosure */}
+        {/* Scientific Provenance Disclosure */}
         <div className="rounded-lg bg-secondary/50 p-3 text-[11px] text-muted-foreground leading-relaxed font-sans">
-          <strong>Scientific Provenance Disclosure:</strong> Training labels for this degradation
-          model were derived from simulated Arrhenius kinetics formulas across 6,000 scenario
-          permutations. The kinetic model reflects mathematical agreement with simulated excursion
-          rules, <em>not experimentally measured physical stability trial outcomes</em>. Monograph
-          compliance limits remain the binding clinical standard.
+          <strong>Scientific Provenance Disclosure:</strong> Training labels for this storage-risk
+          classifier were generated by deterministic threshold rules over simulated excursion
+          scenarios in{" "}
+          <code className="font-mono text-[10px]">ml/data/generate_storage_risk_dataset.py</code> —
+          not Arrhenius kinetic trials or experimentally measured pharmaceutical stability studies.
+          Documented monograph limits remain the binding reference boundary.
         </div>
       </div>
     </div>

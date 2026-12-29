@@ -72,6 +72,13 @@ class ModelsOverviewResponse(BaseModel):
             "saved checkpoints rather than copied from the training logs"
         ),
     )
+    multimodal_evaluation: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Saved end-to-end POST /api/scan evaluation report (CV + EasyOCR + retrieval + fusion) "
+            "when ml/artifacts/multimodal_evaluation_report.json is present."
+        ),
+    )
     limitations: List[str] = Field(
         default_factory=list,
         description="Plain-language caveats the UI is expected to surface alongside the numbers",

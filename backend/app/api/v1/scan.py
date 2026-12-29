@@ -220,9 +220,33 @@ async def scan_medicine(
                             corroborated_cv = _resolve_medicine(matched_cv_row.medicine_id)
                             break
 
+        # Check for unresolvable competing active-ingredient candidates near the top score.
+        from app.ocr.retrieval import parse_ingredient_tokens
+        top_ing_set = set(
+            parse_ingredient_tokens(top_cand.active_ingredients or ([top_cand.generic_name] if top_cand.generic_name else []))
+        )
+        ext_ing_set = set(parse_ingredient_tokens(extracted_ings))
+        top_supported_by_extracted_ing = bool(ext_ing_set and top_ing_set and ext_ing_set == top_ing_set)
+        competing_different_ing = None
+        for other in candidate_matches[1:]:
+            if other.similarity_score < 0.65:
+                continue
+            if (cand_score - other.similarity_score) > 0.15:
+                continue
+            other_ing_set = set(
+                parse_ingredient_tokens(other.active_ingredients or ([other.generic_name] if other.generic_name else []))
+            )
+            if other_ing_set and other_ing_set != top_ing_set:
+                competing_different_ing = other
+                break
+
         resolved = corroborated_cv or _resolve_medicine(top_cand.medicine_id)
         if resolved:
             matched_medicine = resolved
+            has_storage_bounds = (
+                resolved.storage_min_temperature is not None
+                and resolved.storage_max_temperature is not None
+            )
             storage_summary = StorageRequirementsSummary(
                 min_temperature=resolved.storage_min_temperature,
                 max_temperature=resolved.storage_max_temperature,
@@ -231,17 +255,32 @@ async def scan_medicine(
                 temperature_unit="C",
                 regulatory_source=resolved.source,
             )
+            storage_note = (
+                f"Official storage parameters retrieved from {resolved.source}."
+                if has_storage_bounds
+                else f"No quantitative storage temperature limits are documented in {resolved.source} for this record."
+            )
 
-            # Strict Exact-Match Verification Gate
+            # Strict Exact-Match Verification Gate (requires active-ingredient grounding)
             is_exact, exact_reasons = check_exact_product_match(
                 candidate=resolved,
                 extracted_ingredients=extracted_ings,
                 extracted_strength=structured_fields.strength.value,
                 extracted_dosage_form=structured_fields.dosage_form.value,
                 extracted_release_type=rel_type,
+                require_ingredient_evidence=True,
             )
 
-            if is_exact:
+            if competing_different_ing is not None and not top_supported_by_extracted_ing:
+                product_status = "CONFLICTING_EVIDENCE"
+                final_recognized = False
+                final_is_confident = False
+                message = (
+                    f"Conflicting text candidates: '{resolved.medicine_name}' ({cand_score * 100:.1f}%) "
+                    f"competes with '{competing_different_ing.medicine_name}' ({competing_different_ing.similarity_score * 100:.1f}%) "
+                    "without unique active-ingredient corroboration. Manual verification required."
+                )
+            elif is_exact:
                 product_status = "IDENTIFIED"
                 final_recognized = True
                 final_is_confident = True
@@ -250,7 +289,7 @@ async def scan_medicine(
                 if is_confident and matched_cv_row and matched_cv_row.medicine_id == resolved.medicine_id:
                     message = (
                         f"Successfully identified '{resolved.medicine_name}' with matching visual model score "
-                        f"({top_conf * 100:.1f}%) and OCR packaging text ({cand_score * 100:.1f}%). Official storage parameters retrieved from {resolved.source}."
+                        f"({top_conf * 100:.1f}%) and OCR packaging text ({cand_score * 100:.1f}%). {storage_note}"
                     )
                 # Closed-set visual model disagreement / outside scope
                 elif is_confident and matched_cv_row:
@@ -258,21 +297,21 @@ async def scan_medicine(
                         f"Medicine identified: '{resolved.medicine_name}' based on packaging text and verified database monograph "
                         f"({cand_score * 100:.1f}% match). Visual classifier suggested nearest trained class '{matched_cv_row.medicine_name}' ({top_conf * 100:.1f}%), "
                         f"but the 10-class closed-set visual model cannot reliably classify medicines outside its trained scope. "
-                        f"Official storage parameters retrieved from {resolved.source}."
+                        f"{storage_note}"
                     )
                 else:
                     message = (
                         f"Successfully identified '{resolved.medicine_name}' based on packaging text and verified database monograph "
-                        f"({cand_score * 100:.1f}% match). Official storage parameters retrieved from {resolved.source}."
+                        f"({cand_score * 100:.1f}% match). {storage_note}"
                     )
             else:
-                # Incomplete candidate match (e.g. combination mismatch, single ingredient vs multi, strength or release mismatch)
+                # Incomplete candidate match (e.g. missing ingredient grounding, combination mismatch, strength/release mismatch)
                 product_status = "PARTIAL_MATCH"
                 final_recognized = False
                 final_is_confident = False
                 message = (
-                    f"Partial identification: Product candidate '{resolved.medicine_name}' matched general active principles, "
-                    f"but does not satisfy exact formulation criteria ({'; '.join(exact_reasons)}). Manual verification required."
+                    f"Partial identification: Product candidate '{resolved.medicine_name}' could not be confirmed as an exact match "
+                    f"({'; '.join(exact_reasons)}). Manual verification required."
                 )
 
     # Case C: Genuine Conflicting Evidence Between Classes with Indecisive Text (< 0.80)
@@ -328,9 +367,16 @@ async def scan_medicine(
             )
 
     # Case E: Moderate / Likely Match (cand_score >= 0.65)
+    # Require positive active-ingredient overlap so noisy/untranslated OCR tokens cannot become LIKELY_MATCH.
     elif top_cand and cand_score >= max(0.65, applied_threshold):
+        from app.ocr.retrieval import parse_ingredient_tokens
+        cand_ing_set = set(
+            parse_ingredient_tokens(top_cand.active_ingredients or ([top_cand.generic_name] if top_cand.generic_name else []))
+        )
+        ext_ing_set = set(parse_ingredient_tokens(extracted_ings))
+        has_ing_overlap = bool(ext_ing_set and cand_ing_set and (ext_ing_set & cand_ing_set))
         resolved = _resolve_medicine(top_cand.medicine_id)
-        if resolved:
+        if resolved and has_ing_overlap:
             matched_medicine = resolved
             storage_summary = StorageRequirementsSummary(
                 min_temperature=resolved.storage_min_temperature,
@@ -346,6 +392,14 @@ async def scan_medicine(
             message = (
                 f"Likely medicine match: '{resolved.medicine_name}' ({cand_score * 100:.1f}% evidence). "
                 "Manual packaging verification recommended."
+            )
+        else:
+            product_status = "PARTIAL_MATCH"
+            final_recognized = False
+            final_is_confident = False
+            message = (
+                f"Partial identification: Candidate '{top_cand.medicine_name}' ({cand_score * 100:.1f}% similarity) "
+                "lacks active-ingredient corroboration in the extracted text. Manual verification required."
             )
 
     # Case F: Partial Evidence Extracted (0.50 <= cand_score < 0.65 or candidate with partial specs)

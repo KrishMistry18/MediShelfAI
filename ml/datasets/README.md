@@ -1,62 +1,41 @@
 # MediShelf AI — Computer Vision Medicine Packaging Dataset
 
-This directory maintains the medicine packaging image dataset used for training, validating, and evaluating the MediShelf AI computer vision classification pipeline.
+This directory stores the packaging image dataset used to evaluate and train the MediShelf AI closed-set visual classifier.
 
 ---
 
-## 1. Dataset Provenance & Attribution
+## 1. Provenance & Current Size
 
-- **Primary Source**: **U.S. National Library of Medicine (NLM) / National Institutes of Health (NIH)** via the official [DailyMed SPL Media Archive](https://dailymed.nlm.nih.gov/dailymed/).
-- **Content Nature**: Authentic packaging carton photos, unit dose blister packs, bottles, and injection vials submitted under FDA Structured Product Labeling (SPL) regulations.
-- **License**: **U.S. Public Domain / National Library of Medicine Terms of Service**. Works of the U.S. Federal Government and official SPL submissions are not subject to copyright in the United States.
-- **Ethics & Anti-Fabrication Rule**: In strict compliance with research guidelines, **no fake or synthetic images are generated**. Classes without sufficient high-resolution packaging scans are transparently documented as coverage gaps rather than fabricated.
-
----
-
-## 2. Directory Layout & Anti-Leakage Partitioning
-
-```text
-ml/datasets/
-├── raw/                # Unaltered source packaging images by class
-│   ├── paracetamol_500mg_tablet/
-│   ├── amoxicillin_500mg_capsule/
-│   ├── ibuprofen_400mg_tablet/
-│   ├── metformin_500mg_tablet/
-│   ├── atorvastatin_20mg_tablet/
-│   ├── omeprazole_20mg_capsule/
-│   ├── ciprofloxacin_500mg_tablet/
-│   ├── cetirizine_10mg_tablet/
-│   ├── losartan_50mg_tablet/
-│   └── humulin_r_100u_vial/
-├── train/              # 70% Training split with realistic data augmentation
-├── val/                # 15% Validation split (checkpoint selection)
-└── test/               # 15% Isolated Test split (held out for final evaluation)
-```
-
-### Partitioning Methodology
-
-- **Anti-Leakage Grouping**: Multiple angle scans and resolutions of the exact same packaging unit from a single SPL submission are assigned atomically to the same partition.
-- The **Test set (`test/`)** is kept completely unobserved during training and hyperparameter tuning.
+- **Primary Source**: U.S. National Library of Medicine (NLM) / NIH [DailyMed SPL Media Archive](https://dailymed.nlm.nih.gov/dailymed/) (U.S. Public Domain / FDA SPL submissions).
+- **Current Counts on Disk**: **300 JPEG images** across **10 classes** (30 images per class):
+  - `ml/datasets/raw/`: 300 images (union of `train`, `val`, and `test`, verified zero exact SHA-256 duplicates across splits)
+  - `ml/datasets/train/`: 200 images (20 per class)
+  - `ml/datasets/val/`: 50 images (5 per class)
+  - `ml/datasets/test/`: 50 images (5 per class)
+- **Manifest**: [`dataset_manifest.json`](dataset_manifest.json) (300 entries).
 
 ---
 
-## 3. Class Coverage & Documented Gaps
+## 2. Active 10 Visual Classes (Canonical Alphabetical Order)
 
-### Active Core CV Training Classes (Initial Phase 3 Target)
+1. `amoxicillin_500mg_capsule`
+2. `atorvastatin_20mg_tablet`
+3. `cetirizine_10mg_tablet`
+4. `ciprofloxacin_500mg_tablet`
+5. `humulin_r_100u_vial`
+6. `ibuprofen_400mg_tablet`
+7. `losartan_50mg_tablet`
+8. `metformin_500mg_tablet`
+9. `omeprazole_20mg_capsule`
+10. `paracetamol_500mg_tablet`
 
-1. `paracetamol_500mg_tablet` (Acetaminophen, e.g. Tylenol / Panadol)
-2. `amoxicillin_500mg_capsule` (Amoxicillin, e.g. Amoxil)
-3. `augmentin_875_125mg_tablet` (Amoxicillin & Clavulanate Potassium)
-4. `metformin_500mg_tablet` (Metformin HCl, e.g. Glucophage)
-5. `atorvastatin_20mg_tablet` (Atorvastatin Calcium, e.g. Lipitor)
-6. `omeprazole_20mg_capsule` (Omeprazole, e.g. Prilosec)
-7. `ciprofloxacin_500mg_tablet` (Ciprofloxacin HCl, e.g. Cipro)
-8. `ibuprofen_400mg_tablet` (Ibuprofen, e.g. Motrin / Advil)
-9. `cetirizine_10mg_tablet` (Cetirizine HCl, e.g. Zyrtec)
-10. `losartan_50mg_tablet` (Losartan Potassium, e.g. Cozaar)
-11. `humulin_r_100u_vial` (Regular Insulin, e.g. Humulin R)
-12. `hydrochlorothiazide_25mg_tablet` (Hydrochlorothiazide, e.g. Microzide)
+The other 15 curated monographs and 27,301 RxNorm concepts have **no visual training images** and rely on OCR + FTS5 catalogue retrieval.
 
-### Documented Coverage Gap
+---
 
-The remaining SKUs in the 25-medicine catalog (`MED-012`, `MED-013`, `MED-015`, `MED-016`, `MED-017`, `MED-018`, `MED-019`, `MED-020`, `MED-021`, `MED-022`, `MED-023`, `MED-024`) currently possess full database metadata and storage specifications, but their packaging image sets are awaiting physical multi-angle digitization. The classification pipeline transparently flags unrepresented classes and returns low-confidence manual search fallbacks.
+## 3. Known Data Quality & Split Limitations (Audit Findings)
+
+1. **Cohort Skew Between Splits**: `train/` contains **196/200** legacy v2 cohort images (`pkg_001`–`pkg_020`) and only `4` v3 images (`pkg_021`–`pkg_030`). Conversely, `val/` and `test/` each contain **48/50** v3 cohort images and only `2` v2 images. Because the active `medicine_classifier.pt` checkpoint was trained before the v3 expansion, its `90.5%` accuracy on `train/` reflects in-sample v2 performance rather than generalization.
+2. **Repackager White-Label Templates**: Multiple classes include nearly pixel-identical `900×384` RemedyRepack labels (same purple header, layout, and QR code), differing mainly in small printed drug-name text that is unreadable at `224×224` CNN resolution.
+3. **Strength Label Noise**: Because `tools/expand_dataset_v3.py` filters by ingredient name and dosage form rather than exact strength, some class folders contain alternate strengths (for example, `train/atorvastatin_20mg_tablet/pkg_007.jpg` is labelled `80 mg` on the image).
+4. **Near-Duplicate Pairs**: While exact SHA-256 duplicates across splits are `0`, perceptual hashing (`dHash`) and pixel inspection detect re-encoded duplicate content within `train/` (e.g. `paracetamol_500mg_tablet/pkg_003.jpg` and `pkg_004.jpg`, `MAE=0.0001`).
