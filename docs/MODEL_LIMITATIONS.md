@@ -52,31 +52,18 @@ MediShelf AI utilizes a hybrid architecture that separates **closed-set computer
 
 ### Technical Architecture
 - **Backbone**: MobileNetV3-Small (Transfer Learning on PyTorch)
-- **Trained Classes**: Exactly **10 packaging classes**:
-  1. `amoxicillin_500mg`
-  2. `aspirin_81mg`
-  3. `atorvastatin_20mg`
-  4. `cetirizine_10mg`
-  5. `ibuprofen_200mg`
-  6. `lisinopril_10mg`
-  7. `metformin_500mg`
-  8. `omeprazole_20mg`
-  9. `paracetamol_500mg`
-  10. `sertraline_50mg`
-- **Input Dimensions**: $224 \times 224$ pixels, RGB normalized to ImageNet statistics.
-- **Checkpoint Location**: [`ml/checkpoints/best_model.pth`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/ml/checkpoints/best_model.pth) (6.4 MB).
+- **Trained Classes**: 10 packaging classes as listed in [checkpoint metadata](../ml/artifacts/metadata/metadata.json).
+- **Input Dimensions**: 224 × 224 pixels.
+- **Checkpoint Location**: `ml/artifacts/model/medicine_classifier.pt` (the path used by the inference loader).
 
 ### Documented Limitations
-1. **Closed-Set Constraint**:
-   The visual classifier knows only 10 visual packaging classes. When shown any of the other 27,316 medicines in the catalogue, its softmax output will still distribute probabilities across these 10 classes.
-   *Mitigation*: The system pairs CV with OCR and candidate retrieval. If visual prediction conflicts with extracted packaging text, fusion marks the verdict as `DIVERGENT` or defers to OCR candidate matching.
-2. **Small Evaluation Dataset**:
-   The held-out evaluation set contains **10 images** (1 per class). On this small split:
-   - **Top-1 Accuracy**: **50.0%**
-   - **Top-3 Accuracy**: **80.0%**
-   Because 1 test image corresponds to 10 percentage points, metrics must be interpreted as qualitative indicators rather than high-precision statistical guarantees.
-3. **Data-Starved Training Regime**:
-   Training accuracy reached 74% against a validation accuracy of 50%. The model exhibits symptoms of a data-constrained regime common in small packaging datasets.
+1. **Closed-set constraint:** the visual model can rank only the ten trained classes. Its softmax scores are relative class scores, not calibrated probabilities of real-world identity. OCR and catalogue retrieval provide additional evidence, not a clinical identification guarantee.
+2. **Conflicting evaluation evidence:** [test metrics](../ml/artifacts/metrics/test_metrics.json) claim 91% top-1 and 97% top-3 on 50 images, but these percentages cannot represent whole-image counts on a 50-image split. The embedded matrix yields 45/50 (90%); the separate matrix is for 30 images. The [saved verification report](../ml/artifacts/verification_report.json) records 22/50 top-1 (44%) and 34/50 top-3 (68%). These are historical reported results, not a fresh checkpoint evaluation. Until the exact checkpoint, dataset and split are reconciled, there is no verified current-checkpoint accuracy.
+3. **Generalization gap:** the saved report records 90.5% training top-1 versus 44% test top-1. This is evidence of a generalization gap in that recorded run, not proof of a specific cause. The small dataset and potential source-image similarity require careful grouped splitting and independent testing.
+4. **Multimodal evaluation:** the repository does not establish an independently reproduced fusion accuracy. The 94.8% claim must not be used until CV+OCR+retrieval has been evaluated end-to-end with explicit denominators and an independent split.
+
+### Reproduction gate
+Run `python tools/verify_models.py`, identify the checkpoint and dataset used, compare split sizes and confusion-matrix totals, and regenerate the metrics only from reproducible predictions. Keep the training and combined datasets separate from the held-out test result.
 
 ---
 
@@ -103,14 +90,14 @@ MediShelf AI utilizes a hybrid architecture that separates **closed-set computer
 ### Technical Architecture
 - **Algorithm**: `GradientBoostingClassifier` (scikit-learn) with 100 estimators.
 - **Feature Vector**: 15 features including:
-  - `temp_excursion_c`: Degrees Celsius deviation outside permissible range.
-  - `duration_hours`: Cumulative excursion duration.
+  - `temp_deviation_magnitude`: Degrees Celsius deviation outside permissible range.
+  - `excursion_duration_hours`: Cumulative excursion duration.
   - `excursion_severity_index`: Degree-hours ($|\Delta T| \times t$).
-  - `humidity_excursion_pct`: Relative humidity deviation.
-  - `dosage_form_encoded`: Sensitivity tier of dosage form (e.g. liquid vs solid oral).
-  - `is_cold_chain`: Indicator for refrigerated products (2–8°C).
+  - `humidity_deviation`: Relative humidity deviation.
+  - `is_liquid_or_injection`: Binary dosage-form feature.
+  - `requires_cold_chain`: Indicator for refrigerated products (2–8°C).
 - **Target Classes**: `LOW`, `MODERATE`, `HIGH`.
-- **Checkpoint Location**: [`ml/checkpoints/storage_risk_pipeline.joblib`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/ml/checkpoints/storage_risk_pipeline.joblib).
+- **Checkpoint Location**: `ml/artifacts/storage_risk/model.joblib`.
 
 ### Documented Limitations & Scientific Caveats
 1. **Simulation-Derived Ground Truth (NOT Clinical Trials)**:
