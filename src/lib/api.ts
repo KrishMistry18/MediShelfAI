@@ -301,6 +301,8 @@ export type StorageRiskMetadata = {
 };
 
 export type VisionTestMetrics = {
+  integrity_status?: "unverified" | "consistent_saved_artifacts";
+  integrity_issues?: string[];
   evaluation_dataset?: string;
   sample_count?: number;
   top1_accuracy?: number;
