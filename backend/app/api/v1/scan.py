@@ -22,7 +22,7 @@ from app.ocr.extractor import get_ocr_extractor
 from app.ocr.fusion import compute_cv_ocr_fusion
 from app.ocr.parser import extract_active_ingredients, extract_release_type, parse_structured_fields
 from app.ocr.preprocess import assess_image_quality
-from app.ocr.retrieval import check_exact_product_match, get_retriever
+from app.ocr.retrieval import check_exact_product_match, evaluate_exact_product_evidence, get_retriever
 from app.ocr.schemas import CandidateMatch, OCRTextLine, StructuredFields
 from ml.inference.classifier import get_classifier
 
@@ -161,6 +161,7 @@ async def scan_medicine(
         ocr_fields=structured_fields,
         candidate_matches=candidate_matches,
         matched_medicine=matched_cv_row,
+        extracted_release_type=rel_type,
     )
 
     # 8. Open-World Evidence Arbitration & Candidate Resolution
@@ -171,6 +172,9 @@ async def scan_medicine(
     matched_medicine: Optional[MedicineResponse] = None
     storage_summary: Optional[StorageRequirementsSummary] = None
     product_status = "UNKNOWN"
+    match_level: Optional[str] = None
+    missing_exact_fields: List[str] = []
+    exact_field_checks: Optional[dict] = None
     final_recognized = False
     final_is_confident = False
     message = ""
@@ -261,18 +265,26 @@ async def scan_medicine(
                 else f"No quantitative storage temperature limits are documented in {resolved.source} for this record."
             )
 
-            # Strict Exact-Match Verification Gate (requires active-ingredient grounding)
-            is_exact, exact_reasons = check_exact_product_match(
+            # Strict Exact-Product Verification Gate: requires active ingredient(s),
+            # strength, base dosage form, and applicable modified-release profile.
+            exact_eval = evaluate_exact_product_evidence(
                 candidate=resolved,
                 extracted_ingredients=extracted_ings,
                 extracted_strength=structured_fields.strength.value,
                 extracted_dosage_form=structured_fields.dosage_form.value,
                 extracted_release_type=rel_type,
                 require_ingredient_evidence=True,
+                require_full_product_evidence=True,
             )
+            is_exact = exact_eval["is_exact"]
+            exact_reasons = exact_eval["reasons"]
+            match_level = exact_eval["match_level"]
+            missing_exact_fields = exact_eval["missing_fields"]
+            exact_field_checks = exact_eval["field_checks"]
 
             if competing_different_ing is not None and not top_supported_by_extracted_ing:
                 product_status = "CONFLICTING_EVIDENCE"
+                match_level = "CONFLICTING"
                 final_recognized = False
                 final_is_confident = False
                 message = (
@@ -288,24 +300,35 @@ async def scan_medicine(
                 # Corroborating CV signal
                 if is_confident and matched_cv_row and matched_cv_row.medicine_id == resolved.medicine_id:
                     message = (
-                        f"Successfully identified '{resolved.medicine_name}' with matching visual model score "
-                        f"({top_conf * 100:.1f}%) and OCR packaging text ({cand_score * 100:.1f}%). {storage_note}"
+                        f"Exact product identified: '{resolved.medicine_name}' verified on active ingredient(s), strength, "
+                        f"dosage form, and release profile with matching visual model score ({top_conf * 100:.1f}%) "
+                        f"and OCR packaging text ({cand_score * 100:.1f}%). {storage_note}"
                     )
                 # Closed-set visual model disagreement / outside scope
                 elif is_confident and matched_cv_row:
                     message = (
-                        f"Medicine identified: '{resolved.medicine_name}' based on packaging text and verified database monograph "
-                        f"({cand_score * 100:.1f}% match). Visual classifier suggested nearest trained class '{matched_cv_row.medicine_name}' ({top_conf * 100:.1f}%), "
+                        f"Exact product identified from packaging text: '{resolved.medicine_name}' verified on active ingredient(s), "
+                        f"strength, dosage form, and release profile ({cand_score * 100:.1f}% retrieval similarity). "
+                        f"Visual classifier suggested nearest trained class '{matched_cv_row.medicine_name}' ({top_conf * 100:.1f}%), "
                         f"but the 10-class closed-set visual model cannot reliably classify medicines outside its trained scope. "
                         f"{storage_note}"
                     )
                 else:
                     message = (
-                        f"Successfully identified '{resolved.medicine_name}' based on packaging text and verified database monograph "
-                        f"({cand_score * 100:.1f}% match). {storage_note}"
+                        f"Exact product identified from packaging text: '{resolved.medicine_name}' verified on active ingredient(s), "
+                        f"strength, dosage form, and release profile ({cand_score * 100:.1f}% retrieval similarity). {storage_note}"
                     )
+            elif match_level == "INGREDIENT_ONLY":
+                product_status = "PARTIAL_MATCH"
+                final_recognized = False
+                final_is_confident = False
+                missing_str = ", ".join(f.replace("_", " ") for f in missing_exact_fields)
+                message = (
+                    f"Ingredient-only match (exact product not verified): Active ingredient(s) match '{resolved.medicine_name}', "
+                    f"but packaging evidence is missing {missing_str} ({'; '.join(exact_reasons)}). Manual verification required."
+                )
             else:
-                # Incomplete candidate match (e.g. missing ingredient grounding, combination mismatch, strength/release mismatch)
+                # Conflicting or insufficient active-ingredient / formulation evidence
                 product_status = "PARTIAL_MATCH"
                 final_recognized = False
                 final_is_confident = False
@@ -341,29 +364,37 @@ async def scan_medicine(
             temperature_unit="C",
             regulatory_source=matched_cv_row.source,
         )
-        is_exact, exact_reasons = check_exact_product_match(
+        exact_eval = evaluate_exact_product_evidence(
             candidate=matched_cv_row,
             extracted_ingredients=extracted_ings,
             extracted_strength=structured_fields.strength.value,
             extracted_dosage_form=structured_fields.dosage_form.value,
             extracted_release_type=rel_type,
+            require_ingredient_evidence=True,
+            require_full_product_evidence=True,
         )
+        is_exact = exact_eval["is_exact"]
+        exact_reasons = exact_eval["reasons"]
+        match_level = exact_eval["match_level"]
+        missing_exact_fields = exact_eval["missing_fields"]
+        exact_field_checks = exact_eval["field_checks"]
         if fusion_assessment.identification_status == "CONFIRMED" and is_exact:
             product_status = "IDENTIFIED"
             final_recognized = True
             final_is_confident = True
             message = (
-                f"Successfully identified '{matched_medicine.medicine_name}' with {top_conf * 100:.1f}% visual model score "
-                f"and matching OCR packaging text. Official storage parameters retrieved from {matched_medicine.source}."
+                f"Exact product identified: '{matched_medicine.medicine_name}' with {top_conf * 100:.1f}% visual model score "
+                f"and corroborating OCR packaging text. Official storage parameters retrieved from {matched_medicine.source}."
             )
         else:
             product_status = "PARTIAL_MATCH"
             final_recognized = False
             final_is_confident = False
             detail = f" ({'; '.join(exact_reasons)})" if exact_reasons else ""
+            prefix = "Ingredient-only match" if match_level == "INGREDIENT_ONLY" else "Partial identification"
             message = (
-                f"Partial identification: Recognized '{matched_medicine.medicine_name}' with {top_conf * 100:.1f}% visual model score. "
-                f"Packaging text could not independently corroborate exact identity{detail}. Storage parameters retrieved from {matched_medicine.source}."
+                f"{prefix}: Visual model suggested '{matched_medicine.medicine_name}' ({top_conf * 100:.1f}%). "
+                f"Packaging text could not independently verify exact product identity{detail}. Storage parameters retrieved from {matched_medicine.source}."
             )
 
     # Case E: Moderate / Likely Match (cand_score >= 0.65)
@@ -438,14 +469,27 @@ async def scan_medicine(
             "source_version": matched_medicine.source_version or "2026-03",
         }
 
-    evidence_checklist = {
-        "label_text": bool(raw_text and len(raw_text.strip()) > 3),
-        "active_ingredients": bool(structured_fields.generic_name.value or (top_cand and top_cand.active_ingredients) or (matched_medicine and matched_medicine.generic_name)),
-        "strength": bool(structured_fields.strength.value or (matched_medicine and matched_medicine.strength)),
-        "dosage_form": bool(structured_fields.dosage_form.value or (matched_medicine and matched_medicine.dosage_form)),
-        "database_match": bool(top_cand and cand_score >= 0.65),
-        "visual_classifier": bool(is_confident and matched_cv_row and (matched_medicine and matched_cv_row.medicine_id == matched_medicine.medicine_id)),
-    }
+    if exact_field_checks is not None:
+        rel_val = exact_field_checks.get("release_profile")
+        evidence_checklist = {
+            "label_text": bool(raw_text and len(raw_text.strip()) > 3),
+            "active_ingredients": bool(exact_field_checks.get("active_ingredients")),
+            "strength": bool(exact_field_checks.get("strength")),
+            "dosage_form": bool(exact_field_checks.get("dosage_form")),
+            "release_profile": True if rel_val is None else bool(rel_val),
+            "database_match": bool(top_cand and cand_score >= 0.65),
+            "visual_classifier": bool(is_confident and matched_cv_row and (matched_medicine and matched_cv_row.medicine_id == matched_medicine.medicine_id)),
+        }
+    else:
+        evidence_checklist = {
+            "label_text": bool(raw_text and len(raw_text.strip()) > 3),
+            "active_ingredients": bool(extracted_ings),
+            "strength": bool(structured_fields.strength.value),
+            "dosage_form": bool(structured_fields.dosage_form.value),
+            "release_profile": bool(rel_type),
+            "database_match": bool(top_cand and cand_score >= 0.65),
+            "visual_classifier": bool(is_confident and matched_cv_row and (matched_medicine and matched_cv_row.medicine_id == matched_medicine.medicine_id)),
+        }
 
     score_breakdown = {
         "text_identity_score": round(cand_score, 4) if top_cand else 0.0,
@@ -504,4 +548,6 @@ async def scan_medicine(
         visual_model_score=top_conf,
         retrieval_match_score=round(cand_score, 4) if top_cand else 0.0,
         identification_status=product_status,
+        match_level=match_level,
+        missing_exact_fields=missing_exact_fields,
     )

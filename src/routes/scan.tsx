@@ -547,17 +547,26 @@ function ReconciledEvidenceCanvas({
 
   // Determine concise explanation of evidence agreement or conflict
   const getEvidenceExplanation = () => {
-    if (result.fusion?.identification_status === "DIVERGENT" || status === "CONFLICTING_EVIDENCE") {
+    if (status === "CONFLICTING_EVIDENCE") {
       return "Visual classification and OCR label text point to different medicines. Physical packaging must be verified manually.";
     }
+    if (status === "IDENTIFIED" && result.fusion?.identification_status === "DIVERGENT") {
+      return "Exact product verified from packaging text (active ingredient, strength, dosage form, and applicable release profile). Closed-set 10-class visual classifier disagreed; confirm physical packaging manually.";
+    }
     if (status === "IDENTIFIED") {
-      return "Visual packaging features and extracted label text corroborate the medicine identity against catalogue records.";
+      return "Exact product verified across active ingredient, strength, dosage form, and applicable release profile against catalogue records.";
     }
     if (status === "LIKELY_MATCH") {
       return "Strong visual and textual evidence found, with minor variations in packaging format or strength designation.";
     }
+    if (status === "PARTIAL_MATCH" && result.match_level === "INGREDIENT_ONLY") {
+      const missing = (result.missing_exact_fields ?? [])
+        .map((f) => f.replace(/_/g, " "))
+        .join(", ");
+      return `Ingredient-only match (exact product not verified): Missing ${missing || "required packaging attributes"}. Verify strength, dosage form, and release profile on the physical label.`;
+    }
     if (status === "PARTIAL_MATCH") {
-      return "Partial match: medicine entity identified, but strength or dosage form requires physical label verification.";
+      return "Partial match: medicine entity identified, but exact strength, dosage form, or release profile requires physical label verification.";
     }
     return "Insufficient evidence to confirm medicine concept. Please ensure adequate lighting and clear label text.";
   };

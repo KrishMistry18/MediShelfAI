@@ -97,23 +97,33 @@ python tools/verify_models.py
 > [!NOTE]
 > Earlier artifacts from commit `001abab` reported `91%` Top-1 / `97%` Top-3 / `94.8%` fusion on `n=50`. Those values were arithmetically impossible on 50 examples (`45.5/50` and `48.5/50`), disagreed with the embedded `45/50` matrix and `30`-sample standalone matrix, and contradicted `verification_report.json`. They have been replaced by reproducible outputs from `tools/verify_models.py --write-metrics`. See [ENGINEERING_AUDIT_REPORT.md](ENGINEERING_AUDIT_REPORT.md).
 
-### 2. End-to-End Multimodal Pipeline (`POST /api/scan`, `ml/datasets/test`, `n=50`)
+### 2. End-to-End Multimodal Regression Audit (`POST /api/scan`, `ml/datasets/test`, `n=50`)
 
-Measured live via `ml/artifacts/multimodal_evaluation_report.json` (active-ingredient match for OCR & fusion; exact 10-class match for Vision):
+> **Methodology Note:** `ml/datasets/test` (`n=50`) was inspected during audit diagnostics. These numbers represent a **regression audit on a reused evaluation cohort**, **not** an independent post-development validation set. Furthermore, **7 of the 15 visually audited physical labels** differ from their folder name on strength or combination ingredients (so folder labels are never assumed authoritative).
 
-| Stage                  | Metric                                        |          Result           | Denominator                                                      |
-| :--------------------- | :-------------------------------------------- | :-----------------------: | :--------------------------------------------------------------- |
-| EasyOCR + Quality Gate | OCR Completed / Quality-Gate Rejected         | 37/50 / **26.0% (13/50)** | `all N=50`                                                       |
-| OCR + FTS5 Retrieval   | Top-1 Ingredient Recall (all `N`)             |     **62.0% (31/50)**     | `31 / 50` (`83.8%` on `37` OCR-completed)                        |
-| OCR + FTS5 Retrieval   | Top-3 Ingredient Recall (all `N`)             |     **64.0% (32/50)**     | `32 / 50`                                                        |
-| Fusion (`IDENTIFIED`)  | Ingredient Precision                          |    **100.0% (15/15)**     | `15 correct / 15 predicted` _(Wilson 95% CI lower bound ~79.6%)_ |
-| Fusion (`ID + LIKELY`) | Prediction Coverage                           |     **30.0% (15/50)**     | `(15 ID + 0 LIKELY) / 50`                                        |
-| Fusion (`ID + LIKELY`) | Correct Identification Rate / Recall          |     **30.0% (15/50)**     | `15 correct / 50`                                                |
-| Fusion (Safety)        | Abstention Rate (`PARTIAL`+`CONFLICT`+`UNKN`) |     **70.0% (35/50)**     | `(15 + 6 + 14) / 50`                                             |
-| Fusion (Safety)        | False ID Rate (`Wrong ID / N`)                |      **0.0% (0/50)**      | `0 wrong / 50` (`FDR = 0/15`)                                    |
-| Latency                | Mean CPU Wall Time per Scan                   |          22.5 s           | `sum(wall_ms) / 50` (CPU EasyOCR)                                |
+Reproduce at any time:
 
-_Note:_ Before safeguards, `17` scans were predicted `IDENTIFIED` (`15` correct, `2` wrong) and `1` was a wrong `LIKELY_MATCH`, so `ID+LIKELY` _prediction coverage_ was `36.0% (18/50)` while the _correct identification rate_ was `30.0% (15/50)` — explaining why the correct rate (`15`) was lower than raw `IDENTIFIED` predictions (`17`). After adding general ingredient-grounding, stopword, competing-candidate, and circular-comparison safeguards, all `3` false positives were downgraded to `PARTIAL_MATCH` while all `15` true identifications were preserved.
+```bash
+python tools/evaluate_multimodal.py
+```
+
+Measured live via `ml/artifacts/multimodal_evaluation_report.json`:
+
+| Stage                      | Metric                                        |          Result           | Denominator                                                      |
+| :------------------------- | :-------------------------------------------- | :-----------------------: | :--------------------------------------------------------------- |
+| EasyOCR + Quality Gate     | OCR Completed / Quality-Gate Rejected         | 37/50 / **26.0% (13/50)** | `all N=50`                                                       |
+| OCR + FTS5 Retrieval       | Top-1 Ingredient Recall (all `N`)             |     **62.0% (31/50)**     | `31 / 50` (`83.8%` on `37` OCR-completed)                        |
+| OCR + FTS5 Retrieval       | Top-3 Ingredient Recall (all `N`)             |     **64.0% (32/50)**     | `32 / 50`                                                        |
+| Exact Gate (`IDENTIFIED`)  | Exact-Product Precision (audited labels)      |    **100.0% (14/14)**     | `14 exact / 14 visually audited IDENTIFIED` (`0` unaudited)      |
+| Exact Gate (`IDENTIFIED`)  | Ingredient Precision (folder ingredient)      |    **100.0% (14/14)**     | `14 correct / 14 predicted` _(Wilson 95% CI lower bound ~78.5%)_ |
+| Exact Gate (`ID + LIKELY`) | Prediction Coverage                           |     **28.0% (14/50)**     | `(14 ID + 0 LIKELY) / 50`                                        |
+| Exact Gate (`ID + LIKELY`) | Correct Identification Rate / Recall          |     **28.0% (14/50)**     | `14 correct / 50`                                                |
+| Ingredient-Only Safeguard  | Downgraded to `PARTIAL_MATCH`                 |        **1 scan**         | `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR`)  |
+| Safety                     | Abstention Rate (`PARTIAL`+`CONFLICT`+`UNKN`) |     **72.0% (36/50)**     | `(17 + 5 + 14) / 50`                                             |
+| Safety                     | False ID Rate (`Wrong ID / N`)                |      **0.0% (0/50)**      | `0 wrong / 50` (`FDR = 0/14`)                                    |
+| Latency                    | Mean CPU Wall Time per Scan                   |           6.6 s           | `sum(wall_ms) / 50` (CPU EasyOCR, uncontended)                   |
+
+_Progression:_ Pre-safeguards yielded `17` `IDENTIFIED` (`15` right, `2` wrong) + `1` wrong `LIKELY_MATCH`. Adding general ingredient-grounding, stopword, and conflict safeguards (`433a477`) yielded `15/15` ingredient-level `IDENTIFIED` (`0` false IDs). Requiring full exact-product evidence (active ingredient(s), strength, base dosage form, and applicable modified-release profile) then moved `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR` in OCR text) to `PARTIAL_MATCH` (`match_level="INGREDIENT_ONLY"`), producing `14/14` verified exact-product identifications.
 
 ### 3. Storage-Risk Classifier (`ml/artifacts/storage_risk/model.joblib`)
 

@@ -106,3 +106,14 @@ class ScanResponse(BaseModel):
         default=None,
         description="Final evidence-based identification outcome",
     )
+    match_level: Optional[str] = Field(
+        default=None,
+        description=(
+            "Granular verification level when a catalog candidate is evaluated: "
+            "EXACT_PRODUCT | INGREDIENT_ONLY | CONFLICTING | INSUFFICIENT"
+        ),
+    )
+    missing_exact_fields: List[str] = Field(
+        default_factory=list,
+        description="Exact-product packaging attributes missing from OCR text (strength, dosage_form, release_profile, active_ingredients)",
+    )

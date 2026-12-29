@@ -292,17 +292,21 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-lg border border-border bg-background p-3">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground block">
-                  IDENTIFIED Precision
+                  Exact-Product Prec.
                 </span>
                 <strong className="font-head text-2xl font-bold text-mint block mt-0.5 tnum">
-                  {mmFusion?.identified_precision_ingredient != null
-                    ? formatPercent(mmFusion.identified_precision_ingredient, 1)
-                    : "—"}
+                  {mmFusion?.identified_precision_exact_product_audited != null
+                    ? formatPercent(mmFusion.identified_precision_exact_product_audited, 1)
+                    : mmFusion?.identified_precision_ingredient != null
+                      ? formatPercent(mmFusion.identified_precision_ingredient, 1)
+                      : "—"}
                 </strong>
                 <span className="font-mono text-[10px] text-muted-foreground tnum">
-                  {mmFusion?.identified_count != null
-                    ? `${mmFusion.identified_correct_ingredient ?? 0}/${mmFusion.identified_count} ingredient match`
-                    : "Artifact unavailable"}
+                  {mmFusion?.identified_exact_audited_count != null
+                    ? `${mmFusion.identified_exact_correct_physical ?? 0}/${mmFusion.identified_exact_audited_count} audited labels`
+                    : mmFusion?.identified_count != null
+                      ? `${mmFusion.identified_correct_ingredient ?? 0}/${mmFusion.identified_count} ingredient match`
+                      : "Artifact unavailable"}
                 </span>
               </div>
 
@@ -325,6 +329,15 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
 
             <div className="rounded-lg border border-border bg-background p-3 text-xs font-mono space-y-1.5 text-muted-foreground">
               <div className="flex justify-between">
+                <span>Ingredient Precision (ID):</span>
+                <span className="text-foreground tnum">
+                  {mmFusion?.identified_precision_ingredient != null &&
+                  mmFusion?.identified_count != null
+                    ? `${formatPercent(mmFusion.identified_precision_ingredient, 1)} (${mmFusion.identified_correct_ingredient ?? 0}/${mmFusion.identified_count})`
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between">
                 <span>Prediction Coverage (ID+LIKELY):</span>
                 <span className="text-foreground tnum">
                   {mmFusion?.prediction_coverage_id_plus_likely != null && mm?.sample_count != null
@@ -333,11 +346,10 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Correct ID Rate (ID+LIKELY / N):</span>
+                <span>Ingredient-Only Partial:</span>
                 <span className="text-foreground tnum">
-                  {mmFusion?.correct_identification_rate_id_plus_likely != null &&
-                  mm?.sample_count != null
-                    ? `${formatPercent(mmFusion.correct_identification_rate_id_plus_likely, 1)} (${mmFusion.identified_plus_likely_correct_ingredient ?? 0}/${mm.sample_count})`
+                  {mmFusion?.partial_match_ingredient_only_count != null
+                    ? `${mmFusion.partial_match_ingredient_only_count} scan(s)`
                     : "—"}
                 </span>
               </div>
@@ -376,9 +388,18 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
             </div>
           </div>
 
-          <div className="pt-2 text-[11px] text-muted-foreground border-t border-border/60">
-            Measured end-to-end on <code className="font-mono text-[10px]">ml/datasets/test</code>{" "}
-            at active-ingredient level; abstentions flag manual review.
+          <div className="pt-2 text-[11px] text-muted-foreground border-t border-border/60 space-y-1">
+            <div>
+              <strong className="text-foreground">Regression audit only</strong> (reused{" "}
+              <code className="font-mono text-[10px]">ml/datasets/test</code>, not an independent
+              post-development validation set).
+            </div>
+            <div>
+              Reproduce:{" "}
+              <code className="font-mono text-[10px]">
+                {mm?.reproducible_command ?? "python tools/evaluate_multimodal.py"}
+              </code>
+            </div>
           </div>
         </div>
 
@@ -574,19 +595,21 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
               {mmFusion && (
                 <tr className="bg-mint/5">
                   <td className="py-3 px-3 font-sans font-semibold text-forest dark:text-mint">
-                    End-to-End POST /api/scan
+                    POST /api/scan (Regression Audit)
                   </td>
                   <td className="py-3 px-3 text-muted-foreground tnum">
                     n={mm?.sample_count ?? "—"}
                   </td>
                   <td className="py-3 px-3 font-bold text-mint tnum">
-                    {mmFusion.identified_precision_ingredient != null
-                      ? `${formatPercent(mmFusion.identified_precision_ingredient, 1)} prec`
-                      : "—"}
+                    {mmFusion.identified_precision_exact_product_audited != null
+                      ? `${formatPercent(mmFusion.identified_precision_exact_product_audited, 1)} exact`
+                      : mmFusion.identified_precision_ingredient != null
+                        ? `${formatPercent(mmFusion.identified_precision_ingredient, 1)} ing`
+                        : "—"}
                   </td>
                   <td className="py-3 px-3 text-foreground tnum">
                     {mmFusion.correct_identification_rate_id_plus_likely != null
-                      ? `${formatPercent(mmFusion.correct_identification_rate_id_plus_likely, 1)} correct`
+                      ? `${formatPercent(mmFusion.correct_identification_rate_id_plus_likely, 1)} cov`
                       : "—"}
                   </td>
                   <td className="py-3 px-3 text-muted-foreground tnum">
@@ -595,11 +618,11 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                       : "—"}
                   </td>
                   <td className="py-3 px-3 font-sans text-foreground">
-                    Active-ingredient level. Coverage (ID+LIKELY):{" "}
-                    {mmFusion.prediction_coverage_id_plus_likely != null
-                      ? formatPercent(mmFusion.prediction_coverage_id_plus_likely, 1)
-                      : "—"}
-                    ; quality-gate skipped: {mmFusion.quality_gate_rejected_count ?? 0}; wrong IDs:{" "}
+                    Reused regression audit (NOT independent post-dev validation). Audited exact:{" "}
+                    {mmFusion.identified_exact_correct_physical ?? 0}/
+                    {mmFusion.identified_exact_audited_count ?? 0}; ingredient-only partial:{" "}
+                    {mmFusion.partial_match_ingredient_only_count ?? 0}; quality-gate skipped:{" "}
+                    {mmFusion.quality_gate_rejected_count ?? 0}; wrong IDs:{" "}
                     {mmFusion.identified_wrong_ingredient ?? 0}.
                   </td>
                 </tr>

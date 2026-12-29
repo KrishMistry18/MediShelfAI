@@ -106,17 +106,17 @@ Draft PR `#1` (`fix/benchmark-provenance-20261229`) rightly flagged the impossib
 
 ## 6. Before-and-After Comparison
 
-| Dimension                                    | Before (`main` at `d97bbd9`)                            | After (`audit/engineering-integrity-20261229`)                         |
-| :------------------------------------------- | :------------------------------------------------------ | :--------------------------------------------------------------------- |
-| `test_metrics.json` Top-1 / Top-3 (`n=50`)   | `0.91` / `0.97` (impossible fractions)                  | `0.4400` (`22/50`) / `0.6800` (`34/50`)                                |
-| `confusion_matrix.json` sample count         | `30` (mismatched)                                       | `50` (identical to embedded matrix)                                    |
-| `metadata.json` `best_val_accuracy`          | `0.912` (edited)                                        | `0.8667` (matches checkpoint epoch 26)                                 |
-| OCR Top-1 ingredient recall (`n=50`)         | `54.0% (27/50)` _(initial audit run)_                   | **`62.0% (31/50)`** (`83.8%` on `37` OCR-completed)                    |
-| False `IDENTIFIED` / `LIKELY_MATCH` (`n=50`) | `2` wrong `IDENTIFIED` + `1` wrong `LIKELY`             | **`0` wrong `IDENTIFIED`, `0` wrong `LIKELY`**                         |
-| `IDENTIFIED` ingredient precision            | `88.24% (15/17)` _(initial)_ / fake `94.8%` _(old doc)_ | **`100.0% (15/15)`** _(Wilson 95% CI lower ~79.6%)_                    |
-| `assessment.tsx` on pure RxNorm              | `"20°C to 25°C"` + `"Breached (FAIL)"`                  | `"Not quantified in source"` + `"Insufficient Data"` + `"UNAVAILABLE"` |
-| `Model Insights` UI fallbacks                | Hardcoded `?? 0.91`, `?? 0.948`, `98.0%`                | Zero numeric fallbacks; explicit `—` and warning banner                |
-| Storage-risk rule provenance                 | _"Arrhenius kinetics"_                                  | Deterministic Python threshold rules + constant humidity cols          |
+| Dimension                                    | Before (`main` at `d97bbd9`)                            | After (`audit/engineering-integrity-20261229`)                                 |
+| :------------------------------------------- | :------------------------------------------------------ | :----------------------------------------------------------------------------- |
+| `test_metrics.json` Top-1 / Top-3 (`n=50`)   | `0.91` / `0.97` (impossible fractions)                  | `0.4400` (`22/50`) / `0.6800` (`34/50`)                                        |
+| `confusion_matrix.json` sample count         | `30` (mismatched)                                       | `50` (identical to embedded matrix)                                            |
+| `metadata.json` `best_val_accuracy`          | `0.912` (edited)                                        | `0.8667` (matches checkpoint epoch 26)                                         |
+| OCR Top-1 ingredient recall (`n=50`)         | `54.0% (27/50)` _(initial audit run)_                   | **`62.0% (31/50)`** (`83.8%` on `37` OCR-completed)                            |
+| False `IDENTIFIED` / `LIKELY_MATCH` (`n=50`) | `2` wrong `IDENTIFIED` + `1` wrong `LIKELY`             | **`0` wrong `IDENTIFIED`, `0` wrong `LIKELY`**                                 |
+| `IDENTIFIED` ingredient precision            | `88.24% (15/17)` _(initial)_ / fake `94.8%` _(old doc)_ | **`100.0% (14/14)` exact audited & ingredient** _(Wilson 95% CI lower ~78.5%)_ |
+| `assessment.tsx` on pure RxNorm              | `"20°C to 25°C"` + `"Breached (FAIL)"`                  | `"Not quantified in source"` + `"Insufficient Data"` + `"UNAVAILABLE"`         |
+| `Model Insights` UI fallbacks                | Hardcoded `?? 0.91`, `?? 0.948`, `98.0%`                | Zero numeric fallbacks; explicit `—` and warning banner                        |
+| Storage-risk rule provenance                 | _"Arrhenius kinetics"_                                  | Deterministic Python threshold rules + constant humidity cols                  |
 
 ---
 
@@ -136,31 +136,64 @@ _Full active vision checkpoint SHA-256:_ `8d7df5ded42f3e55bab947bcd685e77aa797ce
 _Storage-risk checkpoint SHA-256:_ `483e8fef75872cf4579656b88481bf08c16c7f2b264a044ce0ef03d6fbafeef4`  
 _Storage-risk dataset SHA-256:_ `8e035c15c0a2fb95ecd4b7bd822756f0529055872b9d896cd2690dc0eb7fadfa`
 
-### 7.2 Reconciled Multimodal Evaluation Denominators (`POST /api/scan`, `ml/datasets/test`, `N = 50`)
+### 7.2 Reconciled Multimodal Regression Audit (`POST /api/scan`, `ml/datasets/test`, `N = 50`)
+
+> **Methodology Disclosure:** `ml/datasets/test` (`n=50`) was inspected during engineering diagnostics. Results below represent a **regression audit on a reused evaluation cohort**, **not** an independent post-development validation set. Exact-product precision is computed strictly against visually verified physical packaging labels because **7 of 15 (46.7%)** audited folder labels contain wrong strength or combination-ingredient names. Reproduce with:
+>
+> ```bash
+> python tools/evaluate_multimodal.py
+> ```
 
 **Why earlier `IDENTIFIED + LIKELY` "coverage" (`15/50 = 30.0%`) was lower than `IDENTIFIED` predictions (`17`):**  
 Before safeguards, the pipeline emitted `17` `IDENTIFIED` predictions (`15` correct, `2` wrong) and `1` `LIKELY_MATCH` prediction (`0` correct, `1` wrong). The earlier label conflated **correct identification rate** (`15/50 = 30.0%`) with **prediction coverage** (`(17 + 1)/50 = 36.0%`). Because `2` of the `17` `IDENTIFIED` predictions were wrong, the numerator of correct IDs (`15`) was smaller than the raw count of `IDENTIFIED` predictions (`17`).
 
-| Separated Metric                                                  | Pre-Safeguard Baseline (`N=50`) | Post-Safeguard Final (`N=50`) | Formula                                               |
-| :---------------------------------------------------------------- | :-----------------------------: | :---------------------------: | :---------------------------------------------------- |
-| Quality-gate rejection rate                                       |         `26.0% (13/50)`         |      **`26.0% (13/50)`**      | `skipped_low_quality / 50`                            |
-| OCR Top-1 ingredient recall (all `N`)                             |         `54.0% (27/50)`         |      **`62.0% (31/50)`**      | `ocr_top1_hits / 50`                                  |
-| OCR Top-1 recall (OCR-completed)                                  |         `73.0% (27/37)`         |      **`83.8% (31/37)`**      | `ocr_top1_hits / 37`                                  |
-| OCR Top-3 ingredient recall (all `N`)                             |         `64.0% (32/50)`         |      **`64.0% (32/50)`**      | `ocr_top3_hits / 50`                                  |
-| `IDENTIFIED` prediction coverage                                  |         `34.0% (17/50)`         |      **`30.0% (15/50)`**      | `identified_count / 50`                               |
-| `ID + LIKELY` prediction coverage                                 |         `36.0% (18/50)`         |      **`30.0% (15/50)`**      | `(identified + likely) / 50`                          |
-| `IDENTIFIED` precision (ingredient)                               |         `88.2% (15/17)`         |     **`100.0% (15/15)`**      | `identified_correct / identified_count`               |
-| `ID + LIKELY` precision (ingredient)                              |         `83.3% (15/18)`         |     **`100.0% (15/15)`**      | `(id_ok + likely_ok) / (id + likely)`                 |
-| Correct ID rate / Recall (`IDENTIFIED`)                           |         `30.0% (15/50)`         |      **`30.0% (15/50)`**      | `identified_correct / 50`                             |
-| Correct ID rate / Recall (`ID + LIKELY`)                          |         `30.0% (15/50)`         |      **`30.0% (15/50)`**      | `(id_ok + likely_ok) / 50`                            |
-| Abstention rate                                                   |         `64.0% (32/50)`         |      **`70.0% (35/50)`**      | `(PARTIAL + CONFLICT + UNKNOWN) / 50`                 |
-| False ID rate (`IDENTIFIED` wrong / `N`)                          |          `4.0% (2/50)`          |       **`0.0% (0/50)`**       | `identified_wrong / 50`                               |
-| False discovery rate (`IDENTIFIED`)                               |         `11.8% (2/17)`          |       **`0.0% (0/15)`**       | `identified_wrong / identified_count`                 |
-| False ID rate (`ID + LIKELY` wrong / `N`)                         |          `6.0% (3/50)`          |       **`0.0% (0/50)`**       | `(id_wrong + likely_wrong) / 50`                      |
-| Status counts (`ID` / `LIKELY` / `PARTIAL` / `CONFLICT` / `UNKN`) |     `17 / 1 / 18 / 0 / 14`      |  **`15 / 0 / 15 / 6 / 14`**   | sums to `50`                                          |
-| Mean CPU wall time / scan                                         |            `11.7 s`             |           `22.5 s`            | `sum(wall_ms) / 50` _(CPU EasyOCR + Vite contention)_ |
+| Separated Metric                                                  | Pre-Safeguard Baseline | Ingredient-Gated (`433a477`) | Exact-Product Gate (Current) | Formula                                         |
+| :---------------------------------------------------------------- | :--------------------: | :--------------------------: | :--------------------------: | :---------------------------------------------- |
+| Quality-gate rejection rate                                       |    `26.0% (13/50)`     |       `26.0% (13/50)`        |     **`26.0% (13/50)`**      | `skipped_low_quality / 50`                      |
+| OCR Top-1 ingredient recall (all `N`)                             |    `54.0% (27/50)`     |       `62.0% (31/50)`        |     **`62.0% (31/50)`**      | `ocr_top1_hits / 50`                            |
+| OCR Top-1 recall (OCR-completed)                                  |    `73.0% (27/37)`     |       `83.8% (31/37)`        |     **`83.8% (31/37)`**      | `ocr_top1_hits / 37`                            |
+| OCR Top-3 ingredient recall (all `N`)                             |    `64.0% (32/50)`     |       `64.0% (32/50)`        |     **`64.0% (32/50)`**      | `ocr_top3_hits / 50`                            |
+| `IDENTIFIED` prediction coverage                                  |    `34.0% (17/50)`     |       `30.0% (15/50)`        |     **`28.0% (14/50)`**      | `identified_count / 50`                         |
+| `ID + LIKELY` prediction coverage                                 |    `36.0% (18/50)`     |       `30.0% (15/50)`        |     **`28.0% (14/50)`**      | `(identified + likely) / 50`                    |
+| `IDENTIFIED` precision (exact physical label, audited)            |      _unaudited_       |      `100.0% (15/15)`*       |     **`100.0% (14/14)`**     | `exact_correct / exact_audited` (`0` unaudited) |
+| `IDENTIFIED` precision (ingredient vs folder)                     |    `88.2% (15/17)`     |       `100.0% (15/15)`       |     **`100.0% (14/14)`**     | `identified_correct / identified_count`         |
+| Correct ID rate / Recall (`IDENTIFIED`)                           |    `30.0% (15/50)`     |       `30.0% (15/50)`        |     **`28.0% (14/50)`**      | `identified_correct / 50`                       |
+| `INGREDIENT_ONLY` `PARTIAL_MATCH` count                           |           —            |              —               |           **`1`**            | `omeprazole_20mg_capsule/pkg_027.jpg`           |
+| Abstention rate                                                   |    `64.0% (32/50)`     |       `70.0% (35/50)`        |     **`72.0% (36/50)`**      | `(PARTIAL + CONFLICT + UNKNOWN) / 50`           |
+| False ID rate (`IDENTIFIED` wrong / `N`)                          |     `4.0% (2/50)`      |        `0.0% (0/50)`         |      **`0.0% (0/50)`**       | `identified_wrong / 50`                         |
+| False discovery rate (`IDENTIFIED`)                               |     `11.8% (2/17)`     |        `0.0% (0/15)`         |      **`0.0% (0/14)`**       | `identified_wrong / identified_count`           |
+| False ID rate (`ID + LIKELY` wrong / `N`)                         |     `6.0% (3/50)`      |        `0.0% (0/50)`         |      **`0.0% (0/50)`**       | `(id_wrong + likely_wrong) / 50`                |
+| Status counts (`ID` / `LIKELY` / `PARTIAL` / `CONFLICT` / `UNKN`) | `17 / 1 / 18 / 0 / 14` |    `15 / 0 / 15 / 6 / 14`    |  **`14 / 0 / 17 / 5 / 14`**  | sums to `50`                                    |
+| Mean CPU wall time / scan                                         |        `11.7 s`        |           `22.5 s`           |         **`6.6 s`**          | `sum(wall_ms) / 50` _(uncontended CPU EasyOCR)_ |
 
-### 7.3 Storage-Risk Classifier (`ml/artifacts/storage_risk/model.joblib`)
+_\*Under `433a477`, `omeprazole_20mg_capsule/pkg_027.jpg` was promoted to `IDENTIFIED` despite OCR missing both `20 mg` and `Delayed Release`; visually it matched the physical label, but its OCR evidence was ingredient-only. The strict exact-product gate now downgrades it cleanly to `PARTIAL_MATCH` (`match_level="INGREDIENT_ONLY"`, `missing_exact_fields=["strength", "release_profile"]`)._
+
+### 7.3 Visual Audit of All 9 `DIVERGENT` Fusion Cases & 6 `CONFIRMED` Cases (15 Prior `IDENTIFIED`)
+
+All **15** images that resolved to `IDENTIFIED` under commit `433a477` — including all **9** with `fusion_status="DIVERGENT"` — were inspected visually against their actual printed packaging labels (ignoring folder names).
+
+- **Why all 9 `DIVERGENT` cases disagreed:** In **9/9** cases, the **10-class closed-set MobileNetV3-Small** visual model emitted a high-confidence **wrong** class (`0.67–0.97`), while EasyOCR + catalog retrieval resolved the **exact physical label**.
+- **Folder-label accuracy:** **8/15** folder labels were accurate; **7/15 (46.7%)** had wrong strength or missing combination ingredients.
+
+| Test Image (`folder`)                | Printed Physical Label (NDC)                               | Folder OK? | Prior Fusion | CV Top-1 (Conf)         | Resolved Concept                              | Current Status / Level                  |
+| :----------------------------------- | :--------------------------------------------------------- | :--------: | :----------: | :---------------------- | :-------------------------------------------- | :-------------------------------------- |
+| `amoxicillin_500mg_capsule/pkg_025`  | Amoxicillin Capsules USP **250 mg** (`81964-225-01`)       |   **NO**   | `DIVERGENT`  | atorvastatin (`0.686`)  | `amoxicillin 250 MG Oral Capsule`             | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `amoxicillin_500mg_capsule/pkg_028`  | Amoxicillin Capsule 500 mg (`85766-267-14`)                |    YES     | `CONFIRMED`  | amoxicillin (`0.588`)   | `Amoxicillin 500mg Capsules`                  | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `atorvastatin_20mg_tablet/pkg_021`   | Atorvastatin Calcium Tablets **10 mg** (`77771-451-10`)    |   **NO**   | `CONFIRMED`  | ibuprofen (`0.388`)     | `atorvastatin 10 MG Oral Tablet`              | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `atorvastatin_20mg_tablet/pkg_026`   | Atorvastatin Calcium USP **10 mg** (`43063-474-30`)        |   **NO**   | `DIVERGENT`  | cetirizine (`0.922`)    | `atorvastatin 10 MG Oral Tablet`              | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ciprofloxacin_500mg_tablet/pkg_023` | Ciprofloxacin Tablets USP 500 mg (`55154-0193-0`)          |    YES     | `DIVERGENT`  | losartan (`0.918`)      | `Ciprofloxacin 500mg Tablets`                 | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ciprofloxacin_500mg_tablet/pkg_025` | Ciprofloxacin 500 mg #2 Tablets (`68071-3737-2`)           |    YES     | `DIVERGENT`  | amoxicillin (`0.857`)   | `Ciprofloxacin 500mg Tablets`                 | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ciprofloxacin_500mg_tablet/pkg_027` | Ciprofloxacin Tab #30 500 mg (`67046-1692-30`)             |    YES     | `DIVERGENT`  | atorvastatin (`0.779`)  | `Ciprofloxacin 500mg Tablets`                 | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ciprofloxacin_500mg_tablet/pkg_030` | Ciprofloxacin Tab USP 500 mg (Preferred template)          |    YES     | `DIVERGENT`  | paracetamol (`0.973`)   | `Ciprofloxacin 500mg Tablets`                 | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ibuprofen_400mg_tablet/pkg_024`     | **Acetaminophen 250 / Ibuprofen 125 mg** (`70010-213-26`)  |   **NO**   | `CONFIRMED`  | cetirizine (`0.564`)    | `acetaminophen 250 MG / ibuprofen 125 MG Tab` | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `ibuprofen_400mg_tablet/pkg_025`     | Ibuprofen USP **600 mg** (`50090-8124-0`)                  |   **NO**   | `DIVERGENT`  | ciprofloxacin (`0.685`) | `ibuprofen 600 MG Oral Tablet`                | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `losartan_50mg_tablet/pkg_013`       | Losartan Potassium Tablets USP 50 mg (`62207-742-54`)      |    YES     | `CONFIRMED`  | losartan (`0.886`)      | `Losartan Potassium 50mg Tablets`             | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `losartan_50mg_tablet/pkg_025`       | Losartan Potassium Tablets USP **100 mg** (`70010-743-03`) |   **NO**   | `CONFIRMED`  | ibuprofen (`0.463`)     | `losartan potassium 100 MG Oral Tablet`       | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `omeprazole_20mg_capsule/pkg_027`    | Omeprazole 20 mg Delayed Release Cap (`50090-5901-0`)      |    YES     | `DIVERGENT`  | ciprofloxacin (`0.722`) | `omeprazole 20 MG Delayed Release Oral Cap`   | **`PARTIAL_MATCH` / `INGREDIENT_ONLY`** |
+| `omeprazole_20mg_capsule/pkg_028`    | Omeprazole DR USP 20 mg 90 Cap (`72789-482-90`)            |    YES     | `DIVERGENT`  | cetirizine (`0.665`)    | `omeprazole 20 MG Delayed Release Oral Cap`   | `IDENTIFIED` / `EXACT_PRODUCT`          |
+| `omeprazole_20mg_capsule/pkg_029`    | Omeprazole Delayed-Release Cap **10 mg** (`16714-714-01`)  |   **NO**   | `CONFIRMED`  | humulin_r (`0.296`)     | `omeprazole 10 MG Delayed Release Oral Cap`   | `IDENTIFIED` / `EXACT_PRODUCT`          |
+
+### 7.4 Storage-Risk Classifier (`ml/artifacts/storage_risk/model.joblib`)
 
 - `GradientBoostingClassifier` (`scikit-learn==1.9.0`), `6,000` rows (`LOW: 2,646`, `MODERATE: 1,741`, `HIGH: 1,613`)
 - Splits: `train=4,199` (`1.0000`), `val=901` (`0.9978`), `test=900` (`0.9956`, `896/900`, Macro F1 `0.9958`)
@@ -171,26 +204,27 @@ Before safeguards, the pipeline emitted `17` `IDENTIFIED` predictions (`15` corr
 
 ## 8. Test, Build & Playwright Verification Results
 
-| Check                               | Command / Tool                                        | Result                                                                                                                                                                                                                                                                     |
-| :---------------------------------- | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full backend test suite             | `.venv\Scripts\python.exe -m pytest tests/backend -q` | **PASS — `114/114` passed** (`113/114` on full sweep before fixing synthetic label background from `245` to `220`; `15/15` on `test_cv_recognition.py` immediately after; `1` Starlette `BlockingPortal` deprecation warning)                                              |
-| Independent model verification      | `.venv\Scripts\python.exe tools/verify_models.py`     | **PASS — exit `0`, `ALL CHECKS AGREE`**                                                                                                                                                                                                                                    |
-| 50-image live `POST /api/scan` eval | `eval_real_fusion.py` (`n=50`)                        | **PASS — `multimodal_evaluation_report.json` regenerated**                                                                                                                                                                                                                 |
-| Frontend typecheck / lint / build   | `npm run typecheck; npm run lint; npm run build`      | **PASS — `0` TS errors, `0` ESLint errors, build succeeded**                                                                                                                                                                                                               |
-| Live API smoke checks               | `TestClient` final smoke script                       | **PASS — `/api/health`, `/api/medicines` (`27,326`), `COMPLIANT`/`BREACH`/`DIV`/`INSUFFICIENT_DATA`, `/api/models` (`consistent_saved_artifacts`, `0.44`/`0.68`), `/api/models/multimodal/metrics` (`15/15` ID, `0` wrong, `0.70` abstention), and 400/404/415/422 paths** |
-| Playwright desktop (`1440×900`)     | `verify_ui_pw.mjs` (cached Chromium `1228`)           | **PASS — all 6 routes, `0` overflow, `0` unexpected console/page errors, `/medicines` search, `/assessment` breach (`BREACHED (FAIL)` / `HIGH RISK`) & RxNorm (`INSUFFICIENT DATA` / `UNAVAILABLE`), `/models` simulated 503 error state**                                 |
-| Playwright mobile (`390×844`)       | `verify_ui_pw.mjs` (cached Chromium `1228`)           | **PASS — all 6 routes, `0` horizontal overflow (`scrollWidth === 390`), `0` console/page/network errors**                                                                                                                                                                  |
+| Check                                  | Command / Tool                                             | Result                                                                                                                                                                                                                                                                                                                       |
+| :------------------------------------- | :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full backend test suite                | `.venv\Scripts\python.exe -m pytest tests/backend -q`      | **PASS — `117/117` passed** in `59.87 s` (`PYTEST_EXIT=0`; `1` Starlette `BlockingPortal` deprecation warning)                                                                                                                                                                                                               |
+| Independent model verification         | `.venv\Scripts\python.exe tools/verify_models.py`          | **PASS — `VERIFY_EXIT=0`, `ALL CHECKS AGREE`**                                                                                                                                                                                                                                                                               |
+| Reproducible 50-image regression audit | `.venv\Scripts\python.exe -u tools/evaluate_multimodal.py` | **PASS — exit `0` in `5m39s`**, `multimodal_evaluation_report.json` regenerated (`14/14` exact audited, `1` `INGREDIENT_ONLY`, `0` wrong IDs, `72.0%` abstention, `6.6 s` mean latency)                                                                                                                                      |
+| Frontend typecheck / lint / build      | `npm run typecheck; npm run lint; npm run build`           | **PASS — `TC_EXIT=0`, `LINT_EXIT=0`, `BUILD_EXIT=0`**                                                                                                                                                                                                                                                                        |
+| Live API smoke checks                  | `TestClient` smoke script                                  | **PASS** — `/api/health`, `/api/medicines` (`27,326`), `COMPLIANT`/`OUTSIDE_DOCUMENTED_RANGE`/`INSUFFICIENT_DATA`, `/api/models` (`consistent_saved_artifacts`, `0.44`/`0.68`), `/api/models/multimodal/metrics` (`regression_audit_reused_split`, `14/14` exact, `1` `INGREDIENT_ONLY`, `0.72` abstention), 400/404/415/422 |
+| Playwright desktop (`1440×900`)        | `verify_ui_pw.mjs` (cached Chromium `1228`)                | **PASS** — all 6 routes, `0` horizontal overflow, visually confirmed `BREACHED (FAIL)` / `HIGH RISK`, RxNorm `INSUFFICIENT DATA` / `UNAVAILABLE`, updated `/models` exact-product & regression-audit cards, and simulated `/api/models` 503 error state (zero unexpected console/page errors)                                |
+| Playwright mobile (`390×844`)          | `verify_ui_pw.mjs` (cached Chromium `1228`)                | **PASS** — all 6 routes, `0` horizontal overflow (`scrollWidth === 390`), `0` console/page/network errors                                                                                                                                                                                                                    |
 
 ---
 
 ## 9. Remaining Limitations & Recommended Next Steps
 
 1. **Quality-Gate Rejection (`26.0%`, `13/50`)**: Crisp white-background DailyMed shots trip exposure/blur thresholds (`BRIGHTNESS_THRESHOLD = 238.0`). Recalibrate thresholds on **development data only** and evaluate on a fresh untouched split.
-2. **Dataset Re-Harvest & Proper Grouped Split**: Filter DailyMed harvesting by exact strength, perceptually deduplicate before splitting, and apply stratified `setid`-grouped splitting across the full dataset so `train/val/test` share the same distribution. Introduce a new untouched holdout split before retraining or threshold tuning.
-3. **High Abstention / Low Coverage (`70.0%` abstention, `30.0%` coverage)**: Strict active-ingredient grounding keeps false IDs at `0/50` on this small sample, but rotated cartons and non-English labels defeat EasyOCR. Add orientation detection and multilingual OCR support if expanding scope.
-4. **CPU Latency**: Mean scan time rose (`11.7 s` → `22.5 s`). Pre-filter boilerplate faster and optimize EasyOCR/word-similarity hot paths if deploying on CPU-only hosts.
-5. **Storage-Risk Modeling**: Drop zero-variance humidity features or source real quantitative RH limits; keep deterministic rule disclosure prominent.
-6. **Artifact Security & Cleanup**: Migrate checkpoints toward `safetensors` / `weights_only=True` and delete unused orphan `.db` files.
+2. **Dataset Re-Harvest & Proper Grouped Split**: Visual audit of 15 test images confirmed **7/15 (46.7%)** folder-label discrepancies on strength or combination ingredients. Filter DailyMed harvesting by exact strength, perceptually deduplicate before splitting, and apply stratified `setid`-grouped splitting across the full dataset. Introduce a new untouched holdout split before retraining or threshold tuning (the reused `n=50` split is now strictly a regression audit).
+3. **High Abstention / Low Coverage (`72.0%` abstention, `28.0%` exact coverage)**: Strict exact-product verification (active ingredient, strength, dosage form, and applicable release profile) keeps false IDs at `0/50` on this cohort, but rotated cartons and non-English labels defeat EasyOCR. Add orientation detection and multilingual OCR support if expanding scope.
+4. **CPU Latency**: Mean uncontended CPU wall time is `6.6 s` per scan (driven by CPU EasyOCR). Consider GPU inference or faster OCR backends for higher throughput.
+5. **Closed-Set CV Disagreements (`8/14` exact-verified scans)**: MobileNetV3-Small still misclassifies repackager templates with high confidence (`0.67–0.97`). Keep OCR + catalog verification authoritative when all four exact-product attributes are present, and always surface the disagreement notice for manual review.
+6. **Storage-Risk Modeling**: Drop zero-variance humidity features or source real quantitative RH limits; keep deterministic rule disclosure prominent.
+7. **Artifact Security & Cleanup**: Migrate checkpoints toward `safetensors` / `weights_only=True` and delete unused orphan `.db` files.
 
 ---
 

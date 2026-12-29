@@ -220,6 +220,7 @@ export type ScanResponse = {
     active_ingredients: boolean;
     strength: boolean;
     dosage_form: boolean;
+    release_profile?: boolean;
     database_match: boolean;
     visual_classifier: boolean;
   } | null;
@@ -227,6 +228,8 @@ export type ScanResponse = {
   visual_model_score?: number | null;
   retrieval_match_score?: number | null;
   identification_status?: string | null;
+  match_level?: "EXACT_PRODUCT" | "INGREDIENT_ONLY" | "CONFLICTING" | "INSUFFICIENT" | null;
+  missing_exact_fields?: string[];
 };
 
 export type RiskLevel = "LOW" | "MODERATE" | "HIGH";
@@ -331,6 +334,9 @@ export type VisionTestMetrics = {
 
 export type MultimodalEvaluationReport = {
   generated_at?: string;
+  evaluation_role?: string;
+  reproducible_command?: string;
+  protocol_disclosure?: string;
   endpoint?: string;
   dataset_split?: string;
   sample_count?: number;
@@ -360,11 +366,18 @@ export type MultimodalEvaluationReport = {
   };
   end_to_end_fusion_api_scan?: {
     status_distribution?: Record<string, number>;
+    match_level_distribution?: Record<string, number>;
     identified_count?: number;
+    identified_with_divergent_cv_fusion?: number;
     identified_correct_ingredient?: number;
     identified_wrong_ingredient?: number;
     identified_prediction_coverage?: number | null;
     identified_precision_ingredient?: number | null;
+    identified_exact_audited_count?: number;
+    identified_exact_correct_physical?: number;
+    identified_exact_wrong_physical?: number;
+    identified_exact_unaudited_count?: number;
+    identified_precision_exact_product_audited?: number | null;
     identified_recall_over_total?: number | null;
     identified_false_id_rate_over_total?: number | null;
     identified_false_discovery_rate?: number | null;
@@ -377,6 +390,7 @@ export type MultimodalEvaluationReport = {
     false_id_rate_id_plus_likely_over_total?: number | null;
     partial_match_count?: number;
     partial_match_correct_ingredient?: number;
+    partial_match_ingredient_only_count?: number;
     conflicting_evidence_count?: number;
     unknown_count?: number;
     abstention_count?: number;
@@ -387,6 +401,11 @@ export type MultimodalEvaluationReport = {
     identified_plus_likely_correct_ingredient?: number;
     identified_plus_likely_rate?: number | null;
     mean_wall_latency_ms?: number;
+  };
+  physical_label_audit_summary?: {
+    audited_image_count?: number;
+    folder_label_accurate_count?: number;
+    folder_label_inaccurate_count?: number;
   };
 };
 

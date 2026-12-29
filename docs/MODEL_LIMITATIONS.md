@@ -96,22 +96,28 @@ MediShelf AI separates **closed-set computer vision**, **open-world OCR candidat
 - **Preprocessing**: Rescale max dimension to `1280 px`, LAB-channel CLAHE enhancement, quality gate (`min 64×64`, Laplacian blur `>= 45.0`, mean brightness `38.0–238.0`).
 - **Structured Parsing**: Regex extraction for expiry (`EXP`/`MM/YYYY` normalized to `YYYY-MM`), batch/lot, strength, dosage form, and active ingredient lookup.
 
-### Verified Live `POST /api/scan` Evaluation (`ml/datasets/test`, `n=50`, Post-Safeguards)
+### Verified Live `POST /api/scan` Regression Audit (`ml/datasets/test`, `n=50`)
+
+> **Regression Audit Notice:** `ml/datasets/test` (`n=50`) has been inspected during engineering diagnostics; treat these figures strictly as a **regression audit** on a reused cohort, **not** an independent post-development validation set. Reproduce with `python tools/evaluate_multimodal.py`.
 
 - **OCR Execution**: `37/50` completed (`13/50` = **26.0%** rejected by quality gate as `skipped_low_quality`); `35/50` detected text.
 - **Ingredient-Level OCR Retrieval**: Top-1 recall **62.0% (31/50)** (`83.8%` on `37` OCR-completed); Top-3 recall **64.0% (32/50)**.
-- **Fusion Arbitration (Strictly Separated Denominators)**:
-  - `IDENTIFIED`: `15` predicted (`15` correct, `0` wrong) → **Precision `100.0% (15/15)`** _(Wilson 95% CI lower bound ~`79.6%`)_, **Recall / Correct ID Rate `30.0% (15/50)`**, **False ID Rate `0.0% (0/50)`**, **False Discovery Rate `0.0% (0/15)`**.
+- **Strict Exact-Product Gate (Strictly Separated Denominators)**:
+  - `IDENTIFIED` (`EXACT_PRODUCT`): `14` predicted (`8` with divergent closed-set CV fusion).
+    - **Exact-Product Precision (visually audited physical labels)**: **100.0% (14/14)** (`0` unaudited).
+    - **Ingredient Precision (folder ingredient)**: **100.0% (14/14)** _(Wilson 95% CI lower bound ~`78.5%`)_.
+    - **Recall / Correct ID Rate**: **28.0% (14/50)**; **False ID Rate**: **0.0% (0/50)**; **FDR**: **0.0% (0/14)**.
   - `LIKELY_MATCH`: `0` predicted (`0/50`).
-  - `IDENTIFIED + LIKELY_MATCH` **Prediction Coverage**: **30.0% (15/50)**; **Correct ID Rate**: **30.0% (15/50)**.
-  - **Abstention Rate**: **70.0% (35/50)** (`PARTIAL_MATCH: 15` [12 right ingredient], `CONFLICTING_EVIDENCE: 6`, `UNKNOWN: 14`).
-  - Mean CPU wall latency: `22.5 s` per image _(up from `11.7 s` baseline; influenced by word-level similarity loops and concurrent Vite build during the first half of evaluation)_.
+  - `IDENTIFIED + LIKELY_MATCH` **Prediction Coverage**: **28.0% (14/50)**; **Correct ID Rate**: **28.0% (14/50)**.
+  - **Abstention Rate**: **72.0% (36/50)** (`PARTIAL_MATCH: 17` [14 right folder ingredient; **1 `INGREDIENT_ONLY`** missing strength & `DR` release profile], `CONFLICTING_EVIDENCE: 5`, `UNKNOWN: 14`).
+  - Mean CPU wall latency: `6.6 s` per image (uncontended CPU EasyOCR).
+- **Dataset Label Audit**: Visual inspection of all `15` previously `IDENTIFIED` images revealed that **7 of 15 (46.7%)** folder names disagreed with the actual printed packaging label on strength or combination ingredients (e.g., `amoxicillin 250 mg` in `500mg` folder; `acetaminophen 250 mg / ibuprofen 125 mg` in `ibuprofen_400mg_tablet` folder). Folder labels are **not** authoritative for exact-product grading.
 
 ### Multimodal Safeguards & Residual Failure Modes
 
 1. **Previously Observed False High-Confidence Hits (Mitigated)**: Pre-safeguard evaluation yielded `2` false `IDENTIFIED` hits (`cetirizine_10mg_tablet/pkg_027.jpg` matched `Ahist Antihistamine` chlorcyclizine at `0.93`; `ciprofloxacin_500mg_tablet/pkg_024.jpg` matched a yellow fever vaccine suspension at `0.88`) and `1` false `LIKELY_MATCH` (`ibuprofen_400mg_tablet/pkg_022.jpg` matched `Medicaine Sting` at `0.67`). Adding general boilerplate/therapeutic/dosing-table stopwords, removing circular `top_cand.active_ingredients` self-comparison in `fusion.py`, requiring active-ingredient grounding in `check_exact_product_match()`/`scan.py`, and adding competing-candidate conflict detection downgraded all three to `PARTIAL_MATCH`.
-2. **Quality-Gate Over-Rejection on White-Background Product Shots**: `13/50` (`26.0%`) DailyMed images are still skipped before OCR (`skipped_low_quality`), limiting overall coverage to `30.0%`.
-3. **High-Abstention / Low-Recall Tradeoff**: Requiring strict active-ingredient grounding maximizes safety on `n=50` (`0` wrong IDs) at the cost of abstaining on `70.0%` of images (`15` `PARTIAL_MATCH`, `6` `CONFLICTING_EVIDENCE`, `14` `UNKNOWN`).
+2. **Quality-Gate Over-Rejection on White-Background Product Shots**: `13/50` (`26.0%`) DailyMed images are still skipped before OCR (`skipped_low_quality`), limiting overall coverage to `28.0%`.
+3. **High-Abstention / Low-Recall Tradeoff**: Requiring strict exact-product evidence (active ingredient, strength, base dosage form, and applicable release profile) maximizes safety on `n=50` (`0` wrong IDs) at the cost of abstaining on `72.0%` of images (`17` `PARTIAL_MATCH` including `1` `INGREDIENT_ONLY`, `5` `CONFLICTING_EVIDENCE`, `14` `UNKNOWN`).
 4. **Optical, Rotation & Language Limits**: Rotated cartons (e.g., 90° Drug Facts panels), non-English packaging (e.g., Spanish OTC labels), and curved bottles degrade EasyOCR accuracy; only English (`en`) is configured.
 
 ---

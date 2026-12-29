@@ -61,7 +61,7 @@ STRENGTH_PATTERNS = [
 RELEASE_TYPE_PATTERNS = [
     (re.compile(r"\b(?:sustained[- ]release|SR)\b", re.IGNORECASE), "SR"),
     (re.compile(r"\b(?:extended[- ]release|XR|ER|XL)\b", re.IGNORECASE), "ER"),
-    (re.compile(r"\b(?:delayed[- ]release|DR)\b", re.IGNORECASE), "DR"),
+    (re.compile(r"\b(?:delayed[- ]release|DR(?!\.\s*[A-Za-z]))\b", re.IGNORECASE), "DR"),
     (re.compile(r"\b(?:controlled[- ]release|CR)\b", re.IGNORECASE), "CR"),
     (re.compile(r"\b(?:immediate[- ]release|IR)\b", re.IGNORECASE), "IR"),
 ]

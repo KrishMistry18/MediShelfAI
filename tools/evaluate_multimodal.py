@@ -1,234 +1,601 @@
-"""
-MediShelf AI — Multi-Modal Evaluation Benchmark
-Evaluates separately:
-1. Vision-Only classification (MobileNetV3 on locked test split, n=50)
-2. OCR text extraction & RxNorm/DailyMed candidate retrieval
-3. Combined Decision Fusion (/api/scan multi-modal pipeline)
+"""MediShelf AI — Reproducible End-to-End Multimodal Regression Audit
+
+Runs every image in a split directory (default: ml/datasets/test, n=50) through
+the live FastAPI POST /api/scan pipeline:
+  image quality gate -> MobileNetV3-Small -> EasyOCR -> structured field parser
+  -> SQLite FTS5 / ingredient retrieval -> CV+OCR fusion -> exact-product gate
+
+IMPORTANT METHODOLOGY NOTE:
+  ml/datasets/test (n=50) has been inspected during engineering audit and bug
+  analysis. Results on this split MUST be reported as a *regression audit* on a
+  reused evaluation cohort — NOT as an independent post-development validation
+  set. Furthermore, folder labels in this dataset contain known strength and
+  combination-product labeling errors (e.g., 250 mg amoxicillin stored under
+  amoxicillin_500mg_capsule; acetaminophen 250 mg / ibuprofen 125 mg stored under
+  ibuprofen_400mg_tablet). Therefore, exact-product precision is computed ONLY
+  against visually verified physical labels where ground truth supports it.
+
+Usage:
+  python tools/evaluate_multimodal.py
+  python tools/evaluate_multimodal.py --split ml/datasets/test --out ml/artifacts/multimodal_evaluation_report.json
 """
 
 from __future__ import annotations
 
-import io
+import argparse
+import hashlib
 import json
-import logging
 import sys
 import time
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
-
-import numpy as np
-from PIL import Image
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
+from typing import Any, Dict, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "backend"))
 
-from app.database.session import SessionLocal
-from app.models.medicine import Medicine
-from app.ocr.extractor import get_ocr_extractor
-from app.ocr.fusion import compute_cv_ocr_fusion
-from app.ocr.parser import parse_structured_fields
-from app.ocr.preprocess import assess_image_quality
-from app.ocr.retrieval import get_retriever
-from app.services.medicine_service import medicine_resolution_service
-from ml.inference.classifier import get_classifier
+from fastapi.testclient import TestClient  # noqa: E402
+from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support  # noqa: E402
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger("medishelf.multimodal_eval")
+from app.main import app  # noqa: E402
+from app.ocr.fusion import normalize_dosage_form, normalize_strength  # noqa: E402
+from app.ocr.retrieval import extract_candidate_release_type, parse_ingredient_tokens  # noqa: E402
 
-TEST_DIR = PROJECT_ROOT / "ml" / "datasets" / "test"
-ARTIFACTS_DIR = PROJECT_ROOT / "ml" / "artifacts"
+DEFAULT_TEST_DIR = PROJECT_ROOT / "ml" / "datasets" / "test"
+CKPT_PATH = PROJECT_ROOT / "ml" / "artifacts" / "model" / "medicine_classifier.pt"
+DEFAULT_OUT_PATH = PROJECT_ROOT / "ml" / "artifacts" / "multimodal_evaluation_report.json"
 
-# Mapping from 10 image classes to canonical drug active ingredients / generic names
-CLASS_CANONICAL = {
-    "amoxicillin_500mg_capsule": "amoxicillin",
-    "atorvastatin_20mg_tablet": "atorvastatin",
-    "cetirizine_10mg_tablet": "cetirizine",
-    "ciprofloxacin_500mg_tablet": "ciprofloxacin",
-    "humulin_r_100u_vial": "insulin",
-    "ibuprofen_400mg_tablet": "ibuprofen",
-    "losartan_50mg_tablet": "losartan",
-    "metformin_500mg_tablet": "metformin",
-    "omeprazole_20mg_capsule": "omeprazole",
-    "paracetamol_500mg_tablet": "acetaminophen",  # or paracetamol
+CLASS_CANONICAL_INGREDIENT = {
+    "amoxicillin_500mg_capsule": ("amoxicillin",),
+    "atorvastatin_20mg_tablet": ("atorvastatin",),
+    "cetirizine_10mg_tablet": ("cetirizine",),
+    "ciprofloxacin_500mg_tablet": ("ciprofloxacin",),
+    "humulin_r_100u_vial": ("insulin", "humulin", "novolin"),
+    "ibuprofen_400mg_tablet": ("ibuprofen", "advil", "motrin"),
+    "losartan_50mg_tablet": ("losartan", "cozaar"),
+    "metformin_500mg_tablet": ("metformin",),
+    "omeprazole_20mg_capsule": ("omeprazole", "prilosec"),
+    "paracetamol_500mg_tablet": ("acetaminophen", "paracetamol", "tylenol"),
+}
+
+# Visually verified physical packaging labels for the 15 images that resolved to
+# IDENTIFIED under the prior audit run (commit 433a477), recorded independently
+# from the folder name so dataset labeling errors are never treated as model errors
+# (or vice versa).
+AUDITED_PHYSICAL_LABELS: Dict[str, Dict[str, Any]] = {
+    "amoxicillin_500mg_capsule/pkg_025.jpg": {
+        "printed_title": "AMOXICILLIN CAPSULES, USP 250 mg",
+        "ingredients": ["amoxicillin"],
+        "strength": "250 mg",
+        "dosage_form": "capsule",
+        "release_type": None,
+        "ndc": "81964-225-01",
+        "packager": "US Antibiotics",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 500 mg; physical label is 250 mg.",
+    },
+    "amoxicillin_500mg_capsule/pkg_028.jpg": {
+        "printed_title": "Amoxicillin Capsule 500 mg",
+        "ingredients": ["amoxicillin"],
+        "strength": "500 mg",
+        "dosage_form": "capsule",
+        "release_type": None,
+        "ndc": "85766-267-14 / 85766-267-10",
+        "packager": "Remedy Repack / Enovachem (SportPharm)",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "atorvastatin_20mg_tablet/pkg_021.jpg": {
+        "printed_title": "Atorvastatin Calcium Tablets, USP 10 mg",
+        "ingredients": ["atorvastatin"],
+        "strength": "10 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "77771-451-10",
+        "packager": "ScieGen / Radha Pharmaceuticals",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 20 mg; physical label is 10 mg.",
+    },
+    "atorvastatin_20mg_tablet/pkg_026.jpg": {
+        "printed_title": "ATORVASTATIN CALCIUM USP 10 MG 30 TABLETS",
+        "ingredients": ["atorvastatin"],
+        "strength": "10 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "43063-474-30",
+        "packager": "PD-Rx Pharmaceuticals",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 20 mg; physical label is 10 mg.",
+    },
+    "ciprofloxacin_500mg_tablet/pkg_023.jpg": {
+        "printed_title": "CIPROFLOXACIN TABLETS USP 500 mg",
+        "ingredients": ["ciprofloxacin"],
+        "strength": "500 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "55154-0193-0",
+        "packager": "Major / Rising Pharmaceuticals",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "ciprofloxacin_500mg_tablet/pkg_025.jpg": {
+        "printed_title": "Ciprofloxacin 500mg #2 Tablets",
+        "ingredients": ["ciprofloxacin"],
+        "strength": "500 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "68071-3737-2",
+        "packager": "NuCare Pharmaceuticals",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "ciprofloxacin_500mg_tablet/pkg_027.jpg": {
+        "printed_title": "CIPROFLOXACIN TAB#30 500MG",
+        "ingredients": ["ciprofloxacin"],
+        "strength": "500 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "67046-1692-30",
+        "packager": "Coupler / repackaged",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "ciprofloxacin_500mg_tablet/pkg_030.jpg": {
+        "printed_title": "Ciprofloxacin Tab. USP 500mg",
+        "ingredients": ["ciprofloxacin"],
+        "strength": "500 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": None,
+        "packager": "Preferred Pharmaceuticals (template label)",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "ibuprofen_400mg_tablet/pkg_024.jpg": {
+        "printed_title": "Acetaminophen and Ibuprofen (NSAID) Tablets 250 mg/125 mg",
+        "ingredients": ["acetaminophen", "ibuprofen"],
+        "strength": "250 mg / 125 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "70010-213-26",
+        "packager": "Granules Pharmaceuticals",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies single-ingredient ibuprofen 400 mg; physical label is dual-action acetaminophen 250 mg / ibuprofen 125 mg.",
+    },
+    "ibuprofen_400mg_tablet/pkg_025.jpg": {
+        "printed_title": "IBUPROFEN USP, 600 MG 10 TABLETS",
+        "ingredients": ["ibuprofen"],
+        "strength": "600 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "50090-8124-0 (source 11788-009-01)",
+        "packager": "A-S Medication Solutions",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 400 mg; physical label is 600 mg.",
+    },
+    "losartan_50mg_tablet/pkg_013.jpg": {
+        "printed_title": "Losartan Potassium Tablets, USP 50 mg",
+        "ingredients": ["losartan"],
+        "strength": "50 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "62207-742-54",
+        "packager": "Granules Pharmaceuticals",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "losartan_50mg_tablet/pkg_025.jpg": {
+        "printed_title": "Losartan Potassium Tablets, USP 100 mg",
+        "ingredients": ["losartan"],
+        "strength": "100 mg",
+        "dosage_form": "tablet",
+        "release_type": None,
+        "ndc": "70010-743-03",
+        "packager": "Granules Pharmaceuticals",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 50 mg; physical label is 100 mg.",
+    },
+    "omeprazole_20mg_capsule/pkg_027.jpg": {
+        "printed_title": "OMEPRAZOLE 20 MG 30 DELAYED RELEASE CAPSULES",
+        "ingredients": ["omeprazole"],
+        "strength": "20 mg",
+        "dosage_form": "capsule",
+        "release_type": "DR",
+        "ndc": "50090-5901-0 (source 70700-150-10)",
+        "packager": "A-S Medication Solutions",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "omeprazole_20mg_capsule/pkg_028.jpg": {
+        "printed_title": "OMEPRAZOLE DR USP 20 MG 90 CAPSULES (DELAYED RELEASE)",
+        "ingredients": ["omeprazole"],
+        "strength": "20 mg",
+        "dosage_form": "capsule",
+        "release_type": "DR",
+        "ndc": "72789-482-90",
+        "packager": "PD-Rx Pharmaceuticals (Dr. Reddy's)",
+        "folder_label_accurate": True,
+        "discrepancy": None,
+    },
+    "omeprazole_20mg_capsule/pkg_029.jpg": {
+        "printed_title": "Omeprazole Delayed-Release Capsules, USP 10 mg",
+        "ingredients": ["omeprazole"],
+        "strength": "10 mg",
+        "dosage_form": "capsule",
+        "release_type": "DR",
+        "ndc": "16714-714-01",
+        "packager": "NorthStar Rx / Dr. Reddy's",
+        "folder_label_accurate": False,
+        "discrepancy": "Folder specifies 20 mg; physical label is 10 mg.",
+    },
 }
 
 
-def matches_ground_truth(predicted_identifier_or_name: str, true_class: str) -> bool:
-    target = CLASS_CANONICAL.get(true_class, "").lower()
-    val = (predicted_identifier_or_name or "").lower()
-    if target in val:
-        return True
-    if target == "acetaminophen" and "paracetamol" in val:
-        return True
-    if target == "paracetamol" and "acetaminophen" in val:
-        return True
-    return False
+def sha256_file(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def run_evaluation():
-    db = SessionLocal()
-    classifier = get_classifier()
-    extractor = get_ocr_extractor()
-    retriever = get_retriever()
+def ingredient_matches(text: str | None, true_class: str) -> bool:
+    if not text:
+        return False
+    low = text.lower()
+    return any(tok in low for tok in CLASS_CANONICAL_INGREDIENT[true_class])
 
-    test_images = []
-    for cdir in sorted(TEST_DIR.iterdir()):
-        if not cdir.is_dir(): continue
-        for img in sorted(cdir.glob("*.jpg")):
-            test_images.append((img, cdir.name))
 
-    print("=" * 80)
-    print(f"   MEDISHELF AI — MULTI-MODAL EVALUATION BENCHMARK (n={len(test_images)})")
-    print("=" * 80)
+def safe_div(num: int, den: int) -> Optional[float]:
+    return round(num / den, 4) if den else None
 
-    # 1. Vision Only
-    v_correct = 0
-    v_top3 = 0
-    v_confidences = []
-    v_latencies = []
 
-    # 2. OCR Retrieval
-    ocr_correct = 0
-    ocr_attempts = 0
-    ocr_empty = 0
+def matches_physical_exact(med: Dict[str, Any], phys: Dict[str, Any]) -> bool:
+    if not med or not phys:
+        return False
+    med_ing_set = set(parse_ingredient_tokens(med.get("active_ingredients") or med.get("generic_name")))
+    phys_ing_set = set(parse_ingredient_tokens(phys["ingredients"]))
+    if not med_ing_set or med_ing_set != phys_ing_set:
+        return False
+    if normalize_strength(med.get("strength")) != normalize_strength(phys["strength"]):
+        return False
+    if normalize_dosage_form(med.get("dosage_form")) != normalize_dosage_form(phys["dosage_form"]):
+        return False
+    med_rel = extract_candidate_release_type(f"{med.get('medicine_name', '')} {med.get('dosage_form', '')}")
+    if med_rel != phys.get("release_type"):
+        return False
+    return True
 
-    # 3. Combined Fusion
-    fusion_correct = 0
-    fusion_confident = 0
-    fusion_abstained = 0  # correctly marked uncertain / low confidence
-    fusion_wrong = 0
 
-    results_detail = []
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run MediShelf AI reproducible multimodal regression audit.")
+    parser.add_argument("--split", type=Path, default=DEFAULT_TEST_DIR, help="Path to evaluation image split directory.")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT_PATH, help="Output JSON report path.")
+    parser.add_argument("--limit", type=int, default=0, help="Optional max images to evaluate (0 = all).")
+    return parser.parse_args()
 
-    for idx, (img_path, true_class) in enumerate(test_images, 1):
-        with Image.open(img_path) as im:
-            rgb_im = im.convert("RGB")
-        raw_bytes = img_path.read_bytes()
 
-        # Track 1: Vision-Only
+def main() -> None:
+    args = parse_args()
+    split_dir = args.split if args.split.is_absolute() else (PROJECT_ROOT / args.split)
+    out_path = args.out if args.out.is_absolute() else (PROJECT_ROOT / args.out)
+
+    images = []
+    for cdir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
+        for f in sorted(cdir.glob("*.jpg")):
+            images.append((f, cdir.name))
+    if args.limit > 0:
+        images = images[: args.limit]
+
+    class_names = sorted(CLASS_CANONICAL_INGREDIENT.keys())
+    print(f"Running regression audit via POST /api/scan on {len(images)} images from {split_dir}...", flush=True)
+
+    client = TestClient(app)
+
+    records = []
+    y_true, y_pred_cv = [], []
+    cv_top3_hits = 0
+    cv_below_gate = 0
+    total_latencies = []
+
+    ocr_completed = 0
+    quality_gate_rejected = 0
+    ocr_unavailable = 0
+    ocr_has_text = 0
+    ocr_top1_ing_hits = 0
+    ocr_top3_ing_hits = 0
+
+    status_counts: Counter[str] = Counter()
+    match_level_counts: Counter[str] = Counter()
+    id_total = 0
+    id_correct_ing = 0
+    id_wrong_ing = 0
+    id_exact_audited = 0
+    id_exact_correct = 0
+    id_exact_wrong = 0
+    id_exact_unaudited = 0
+    id_divergent_fusion = 0
+    likely_total = 0
+    likely_correct_ing = 0
+    likely_wrong_ing = 0
+    partial_total = 0
+    partial_correct_ing = 0
+    partial_ingredient_only = 0
+    conflict_total = 0
+    unknown_total = 0
+
+    t_start = time.perf_counter()
+    for idx, (img_path, true_class) in enumerate(images, 1):
+        rel_key = f"{true_class}/{img_path.name}"
+        img_bytes = img_path.read_bytes()
         t0 = time.perf_counter()
-        cv_res = classifier.predict(rgb_im, top_k=3)
-        v_lat = (time.perf_counter() - t0) * 1000
-        v_latencies.append(v_lat)
+        resp = client.post(
+            "/api/scan",
+            files={"file": (img_path.name, img_bytes, "image/jpeg")},
+        )
+        wall_ms = (time.perf_counter() - t0) * 1000
+        if resp.status_code != 200:
+            print(f"  [{idx:02d}/{len(images)}] HTTP {resp.status_code} {rel_key}", flush=True)
+            continue
 
-        top_pred = cv_res["top_prediction"]["class_name"]
-        top_conf = cv_res["top_prediction"]["confidence"]
-        top3_classes = [p["class_name"] for p in cv_res["predictions"]]
+        data = resp.json()
+        rec = data["recognition"]
+        cv_pred = rec["predicted_class"]
+        cv_conf = rec["confidence"]
+        cv_top3 = [p["class_name"] for p in rec["top_predictions"]]
 
-        is_v_correct = (top_pred == true_class)
-        is_v_top3 = (true_class in top3_classes)
-        if is_v_correct: v_correct += 1
-        if is_v_top3: v_top3 += 1
-        v_confidences.append(top_conf)
+        y_true.append(true_class)
+        y_pred_cv.append(cv_pred)
+        if true_class in cv_top3:
+            cv_top3_hits += 1
+        if cv_conf < rec["confidence_threshold"]:
+            cv_below_gate += 1
+        total_latencies.append(wall_ms)
 
-        # Track 2: OCR Extraction & Retrieval
-        raw_text, ocr_lines, quality, ocr_time = extractor.extract(rgb_im)
-        has_text = len(raw_text.strip()) > 0
-        candidate_matches = []
-        if has_text:
-            ocr_attempts += 1
-            structured_fields, candidate_matches = parse_structured_fields(ocr_lines, db)
-            top_cand = candidate_matches[0] if candidate_matches else None
-            is_ocr_correct = False
-            if top_cand:
-                cand_name = top_cand.medicine_name or top_cand.generic_name or ""
-                is_ocr_correct = matches_ground_truth(cand_name, true_class)
-            if is_ocr_correct:
-                ocr_correct += 1
-        else:
-            ocr_empty += 1
-            is_ocr_correct = False
+        ocr_status = data.get("ocr_status")
+        ocr = data.get("ocr", {})
+        raw_text = (ocr.get("raw_text") or "").strip()
+        fields = ocr.get("fields", {})
+        cands = ocr.get("candidate_matches") or []
+        if ocr_status == "completed":
+            ocr_completed += 1
+        elif ocr_status == "skipped_low_quality":
+            quality_gate_rejected += 1
+        elif ocr_status == "unavailable":
+            ocr_unavailable += 1
+        if raw_text:
+            ocr_has_text += 1
 
-        # Track 3: Full Fusion Pipeline (/api/scan logic)
-        top_cand = candidate_matches[0] if candidate_matches else None
-        cand_score = top_cand.similarity_score if top_cand else 0.0
+        ocr_t1 = bool(
+            cands
+            and (
+                ingredient_matches(cands[0].get("generic_name"), true_class)
+                or ingredient_matches(cands[0].get("medicine_name"), true_class)
+            )
+        )
+        ocr_t3 = any(
+            ingredient_matches(c.get("generic_name"), true_class)
+            or ingredient_matches(c.get("medicine_name"), true_class)
+            for c in cands[:3]
+        )
+        if ocr_t1:
+            ocr_top1_ing_hits += 1
+        if ocr_t3:
+            ocr_top3_ing_hits += 1
 
-        # Fusion Decision Logic from scan.py
-        applied_threshold = 0.60
-        matched_cv_row = db.query(Medicine).filter_by(image_class=top_pred).first()
+        pstatus = data.get("product_status") or data.get("identification_status") or "UNKNOWN"
+        fusion_status = data.get("fusion", {}).get("identification_status")
+        match_level = data.get("match_level")
+        missing_exact = data.get("missing_exact_fields") or []
+        status_counts[pstatus] += 1
+        if match_level:
+            match_level_counts[match_level] += 1
 
-        if top_cand and cand_score >= 0.80:
-            resolved = medicine_resolution_service.resolve_medicine(top_cand.medicine_id, db=db)
-            res_name = resolved.generic_name if resolved else top_cand.medicine_name
-            is_f_correct = matches_ground_truth(res_name, true_class)
-            fusion_confident += 1
-            if is_f_correct:
-                fusion_correct += 1
+        med = data.get("medicine") or {}
+        med_text = f"{med.get('medicine_name', '')} {med.get('generic_name', '')}"
+        med_matches_ing = bool(med) and ingredient_matches(med_text, true_class)
+        phys = AUDITED_PHYSICAL_LABELS.get(rel_key)
+        phys_exact_ok: Optional[bool] = None
+        if phys and med:
+            phys_exact_ok = matches_physical_exact(med, phys)
+
+        if pstatus == "IDENTIFIED":
+            id_total += 1
+            if fusion_status == "DIVERGENT":
+                id_divergent_fusion += 1
+            if med_matches_ing:
+                id_correct_ing += 1
             else:
-                fusion_wrong += 1
-        elif top_conf >= applied_threshold and matched_cv_row:
-            is_f_correct = (top_pred == true_class)
-            fusion_confident += 1
-            if is_f_correct:
-                fusion_correct += 1
+                id_wrong_ing += 1
+            if phys is not None:
+                id_exact_audited += 1
+                if phys_exact_ok:
+                    id_exact_correct += 1
+                else:
+                    id_exact_wrong += 1
             else:
-                fusion_wrong += 1
+                id_exact_unaudited += 1
+        elif pstatus == "LIKELY_MATCH":
+            likely_total += 1
+            if med_matches_ing:
+                likely_correct_ing += 1
+            else:
+                likely_wrong_ing += 1
+        elif pstatus == "PARTIAL_MATCH":
+            partial_total += 1
+            if med_matches_ing:
+                partial_correct_ing += 1
+            if match_level == "INGREDIENT_ONLY":
+                partial_ingredient_only += 1
+        elif pstatus == "CONFLICTING_EVIDENCE":
+            conflict_total += 1
         else:
-            # Low confidence / uncertain gate
-            fusion_abstained += 1
-            is_f_correct = False
+            unknown_total += 1
 
-        results_detail.append({
-            "file": img_path.name,
+        records.append({
+            "file": rel_key,
             "true_class": true_class,
-            "vision_top1": top_pred,
-            "vision_conf": top_conf,
-            "vision_correct": is_v_correct,
+            "cv_top1": cv_pred,
+            "cv_conf": round(cv_conf, 4),
+            "cv_correct": cv_pred == true_class,
+            "cv_top3_hit": true_class in cv_top3,
+            "ocr_status": ocr_status,
             "ocr_text_len": len(raw_text),
-            "ocr_correct": is_ocr_correct,
-            "fusion_correct": is_f_correct,
+            "extracted_strength": (fields.get("strength") or {}).get("value"),
+            "extracted_dosage_form": (fields.get("dosage_form") or {}).get("value"),
+            "extracted_generic": (fields.get("generic_name") or {}).get("value"),
+            "ocr_top1_cand": cands[0]["medicine_name"] if cands else None,
+            "ocr_top1_score": cands[0]["similarity_score"] if cands else None,
+            "ocr_top1_ing_match": ocr_t1,
+            "product_status": pstatus,
+            "match_level": match_level,
+            "missing_exact_fields": missing_exact,
+            "fusion_status": fusion_status,
+            "resolved_medicine": med.get("medicine_name") if med else None,
+            "resolved_ing_match_folder": med_matches_ing,
+            "physical_label_audited": phys is not None,
+            "folder_label_accurate": phys["folder_label_accurate"] if phys else None,
+            "exact_product_match_physical": phys_exact_ok,
+            "wall_ms": round(wall_ms, 1),
         })
+        print(
+            f"  [{idx:02d}/{len(images)}] {wall_ms/1000:5.1f}s | {rel_key} -> "
+            f"{pstatus} (level={match_level}, ocr={ocr_status}, fusion={fusion_status}, ing_ok={med_matches_ing})",
+            flush=True,
+        )
+        if idx % 10 == 0 or idx == len(images):
+            print(
+                f"  [{idx:02d}/{len(images)}] elapsed={time.perf_counter()-t_start:.1f}s | "
+                f"cv_ok={sum(a==b for a,b in zip(y_true,y_pred_cv))}/{idx} | "
+                f"ocr_t1={ocr_top1_ing_hits}/{idx} | "
+                f"id={id_correct_ing}/{id_total} (exact={id_exact_correct}/{id_exact_audited}, ing_only={partial_ingredient_only}) "
+                f"qgate_rej={quality_gate_rejected}",
+                flush=True,
+            )
 
-    n = len(test_images)
-    print("\n" + "=" * 80)
-    print("                     INDEPENDENT EVALUATION TRACKS SUMMARY")
-    print("=" * 80)
-    print(f"1. Vision-Only Classifier (n={n})")
-    print(f"   Top-1 Accuracy       : {v_correct / n * 100:.2f}% ({v_correct}/{n})")
-    print(f"   Top-3 Accuracy       : {v_top3 / n * 100:.2f}% ({v_top3}/{n})")
-    print(f"   Mean Top-1 Confidence: {np.mean(v_confidences):.4f}")
-    print(f"   Mean Latency         : {np.mean(v_latencies):.1f} ms")
-    print()
-    print(f"2. OCR-Assisted Text Retrieval (n={n})")
-    print(f"   Images with Detected Text: {ocr_attempts}/{n} ({ocr_attempts/n*100:.1f}%)")
-    print(f"   Correct from Text Match  : {ocr_correct}/{ocr_attempts if ocr_attempts else 1} ({ocr_correct/max(1,ocr_attempts)*100:.1f}% of text images)")
-    print(f"   Overall OCR Top-1 Recall : {ocr_correct / n * 100:.2f}% ({ocr_correct}/{n})")
-    print()
-    print(f"3. Combined Multi-Modal Fusion (/api/scan, n={n})")
-    print(f"   High-Confidence Identifications: {fusion_confident}/{n} ({fusion_confident/n*100:.1f}%)")
-    print(f"   Correct Identification Rate    : {fusion_correct}/{n} ({fusion_correct/n*100:.1f}%)")
-    print(f"   Uncertain / Abstained Flagged  : {fusion_abstained}/{n} ({fusion_abstained/n*100:.1f}%)")
-    print(f"   Precision on Confident Matches : {fusion_correct / max(1, fusion_confident) * 100:.2f}% ({fusion_correct}/{fusion_confident})")
-    print("=" * 80)
+    n = len(y_true)
+    cv_top1 = accuracy_score(y_true, y_pred_cv)
+    cv_top3_acc = cv_top3_hits / n
+    p_mac, r_mac, f1_mac, _ = precision_recall_fscore_support(
+        y_true, y_pred_cv, labels=class_names, average="macro", zero_division=0
+    )
+    cm = confusion_matrix(y_true, y_pred_cv, labels=class_names).tolist()
 
-    # Save summary artifact
-    out_file = ARTIFACTS_DIR / "multimodal_evaluation_report.json"
-    with open(out_file, "w", encoding="utf-8") as f:
-        json.dump({
-            "sample_count": n,
-            "vision_only": {
-                "top1_accuracy": round(v_correct / n, 4),
-                "top3_accuracy": round(v_top3 / n, 4),
-                "mean_confidence": round(float(np.mean(v_confidences)), 4),
-                "mean_latency_ms": round(float(np.mean(v_latencies)), 2),
-            },
-            "ocr_assisted": {
-                "detected_text_count": ocr_attempts,
-                "correct_matches": ocr_correct,
-                "recall": round(ocr_correct / n, 4),
-            },
-            "multimodal_fusion": {
-                "confident_count": fusion_confident,
-                "correct_count": fusion_correct,
-                "abstained_count": fusion_abstained,
-                "precision_on_confident": round(fusion_correct / max(1, fusion_confident), 4),
-                "overall_correct_rate": round(fusion_correct / n, 4),
-            },
-        }, f, indent=2)
-    print(f"\n[OK] Multi-modal evaluation saved to: {out_file}")
+    id_plus_likely_total = id_total + likely_total
+    id_plus_likely_correct = id_correct_ing + likely_correct_ing
+    id_plus_likely_wrong = id_wrong_ing + likely_wrong_ing
+    abstained_count = partial_total + conflict_total + unknown_total
+
+    try:
+        split_display = str(split_dir.relative_to(PROJECT_ROOT)).replace("\\", "/")
+    except ValueError:
+        split_display = str(split_dir)
+
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "evaluation_role": "regression_audit_reused_split",
+        "reproducible_command": "python tools/evaluate_multimodal.py",
+        "protocol_disclosure": (
+            "REGRESSION AUDIT ONLY (NOT an independent post-development validation set). "
+            "The 50-image ml/datasets/test cohort was inspected during audit diagnostics; "
+            "no thresholds were tuned against it, and folder labels contain known strength "
+            "and combination-product labeling errors."
+        ),
+        "endpoint": "POST /api/scan (live FastAPI TestClient)",
+        "dataset_split": split_display,
+        "sample_count": n,
+        "checkpoint": {
+            "path": "ml/artifacts/model/medicine_classifier.pt",
+            "sha256": sha256_file(CKPT_PATH),
+            "size_bytes": CKPT_PATH.stat().st_size,
+        },
+        "ground_truth_matching_policy": (
+            "Vision-only uses exact 10-class folder label match. "
+            "OCR retrieval and /api/scan ingredient metrics compare active ingredient against the folder class "
+            "(note: 7 of the 15 audited physical labels differ from their folder name on strength or combo ingredients). "
+            "Exact-product precision is computed strictly against visually verified physical labels."
+        ),
+        "vision_only": {
+            "top1_accuracy": round(float(cv_top1), 4),
+            "top1_hits": int(sum(a == b for a, b in zip(y_true, y_pred_cv))),
+            "top3_accuracy": round(float(cv_top3_acc), 4),
+            "top3_hits": int(cv_top3_hits),
+            "macro_precision": round(float(p_mac), 4),
+            "macro_recall": round(float(r_mac), 4),
+            "macro_f1": round(float(f1_mac), 4),
+            "below_threshold_count": int(cv_below_gate),
+            "confusion_matrix": cm,
+            "class_names": class_names,
+        },
+        "ocr_retrieval_ingredient_level": {
+            "ocr_completed_count": ocr_completed,
+            "quality_gate_rejected_count": quality_gate_rejected,
+            "quality_gate_rejection_rate": safe_div(quality_gate_rejected, n),
+            "ocr_unavailable_count": ocr_unavailable,
+            "text_detected_count": ocr_has_text,
+            "top1_ingredient_hits": ocr_top1_ing_hits,
+            "top1_ingredient_recall": safe_div(ocr_top1_ing_hits, n),
+            "top1_ingredient_recall_on_ocr_completed": safe_div(ocr_top1_ing_hits, ocr_completed),
+            "top3_ingredient_hits": ocr_top3_ing_hits,
+            "top3_ingredient_recall": safe_div(ocr_top3_ing_hits, n),
+        },
+        "end_to_end_fusion_api_scan": {
+            "status_distribution": dict(status_counts),
+            "match_level_distribution": dict(match_level_counts),
+            "identified_count": id_total,
+            "identified_with_divergent_cv_fusion": id_divergent_fusion,
+            "identified_correct_ingredient": id_correct_ing,
+            "identified_wrong_ingredient": id_wrong_ing,
+            "identified_prediction_coverage": safe_div(id_total, n),
+            "identified_precision_ingredient": safe_div(id_correct_ing, id_total),
+            "identified_exact_audited_count": id_exact_audited,
+            "identified_exact_correct_physical": id_exact_correct,
+            "identified_exact_wrong_physical": id_exact_wrong,
+            "identified_exact_unaudited_count": id_exact_unaudited,
+            "identified_precision_exact_product_audited": safe_div(id_exact_correct, id_exact_audited),
+            "identified_recall_over_total": safe_div(id_correct_ing, n),
+            "identified_false_id_rate_over_total": safe_div(id_wrong_ing, n),
+            "identified_false_discovery_rate": safe_div(id_wrong_ing, id_total),
+            "likely_match_count": likely_total,
+            "likely_match_correct_ingredient": likely_correct_ing,
+            "likely_match_wrong_ingredient": likely_wrong_ing,
+            "prediction_coverage_id_plus_likely": safe_div(id_plus_likely_total, n),
+            "precision_id_plus_likely": safe_div(id_plus_likely_correct, id_plus_likely_total),
+            "correct_identification_rate_id_plus_likely": safe_div(id_plus_likely_correct, n),
+            "false_id_rate_id_plus_likely_over_total": safe_div(id_plus_likely_wrong, n),
+            "partial_match_count": partial_total,
+            "partial_match_correct_ingredient": partial_correct_ing,
+            "partial_match_ingredient_only_count": partial_ingredient_only,
+            "conflicting_evidence_count": conflict_total,
+            "unknown_count": unknown_total,
+            "abstention_count": abstained_count,
+            "abstention_rate": safe_div(abstained_count, n),
+            "quality_gate_rejected_count": quality_gate_rejected,
+            "quality_gate_rejection_rate": safe_div(quality_gate_rejected, n),
+            "identified_plus_likely_correct_ingredient": id_plus_likely_correct,
+            "identified_plus_likely_rate": safe_div(id_plus_likely_correct, n),
+            "abstained_or_partial_or_conflict_count": abstained_count,
+            "mean_wall_latency_ms": round(sum(total_latencies) / n, 1),
+        },
+        "physical_label_audit_summary": {
+            "audited_image_count": len(AUDITED_PHYSICAL_LABELS),
+            "folder_label_accurate_count": sum(1 for v in AUDITED_PHYSICAL_LABELS.values() if v["folder_label_accurate"]),
+            "folder_label_inaccurate_count": sum(1 for v in AUDITED_PHYSICAL_LABELS.values() if not v["folder_label_accurate"]),
+            "records": AUDITED_PHYSICAL_LABELS,
+        },
+        "per_sample": records,
+    }
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print("\n=== SUMMARY ===", flush=True)
+    print(
+        json.dumps(
+            {k: v for k, v in report.items() if k not in {"per_sample", "physical_label_audit_summary"}},
+            indent=2,
+        ),
+        flush=True,
+    )
+    print(f"\nWrote {out_path}", flush=True)
 
 
 if __name__ == "__main__":
-    run_evaluation()
+    main()

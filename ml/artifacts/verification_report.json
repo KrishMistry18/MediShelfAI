@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T13:30:23.154037+00:00",
+  "generated_at": "2026-12-29T14:30:20.116947+00:00",
   "vision": {
     "test": {
       "n": 50,
@@ -15,7 +15,7 @@
       "weighted_f1": 0.4219,
       "mean_confidence": 0.6943,
       "below_threshold": 18,
-      "mean_latency_ms": 106.65,
+      "mean_latency_ms": 21.29,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 8,
         "atorvastatin_20mg_tablet": 5,
@@ -239,7 +239,7 @@
       "weighted_f1": 0.3771,
       "mean_confidence": 0.6683,
       "below_threshold": 20,
-      "mean_latency_ms": 259.66,
+      "mean_latency_ms": 23.65,
       "predicted_distribution": {
         "atorvastatin_20mg_tablet": 7,
         "amoxicillin_500mg_capsule": 7,
@@ -463,7 +463,7 @@
       "weighted_f1": 0.9054,
       "mean_confidence": 0.8789,
       "below_threshold": 21,
-      "mean_latency_ms": 177.14,
+      "mean_latency_ms": 20.61,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 24,
         "omeprazole_20mg_capsule": 20,
@@ -687,7 +687,7 @@
       "weighted_f1": 0.7413,
       "mean_confidence": 0.813,
       "below_threshold": 59,
-      "mean_latency_ms": 219.97,
+      "mean_latency_ms": 21.29,
       "predicted_distribution": {
         "amoxicillin_500mg_capsule": 39,
         "omeprazole_20mg_capsule": 24,

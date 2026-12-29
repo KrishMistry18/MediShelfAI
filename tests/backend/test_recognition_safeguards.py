@@ -9,8 +9,12 @@ synthetic inputs — never hardcoding held-out test image filenames or tuning th
 from __future__ import annotations
 
 from app.ocr.fusion import compute_cv_ocr_fusion
-from app.ocr.parser import _identity_words, extract_active_ingredients
-from app.ocr.retrieval import KnowledgeBaseRetriever, check_exact_product_match
+from app.ocr.parser import _identity_words, extract_active_ingredients, extract_release_type
+from app.ocr.retrieval import (
+    KnowledgeBaseRetriever,
+    check_exact_product_match,
+    evaluate_exact_product_evidence,
+)
 from app.ocr.schemas import CandidateMatch, ExtractedField, OCRTextLine, StructuredFields
 
 
@@ -116,3 +120,119 @@ def test_dosing_table_lines_extract_no_active_ingredients():
         OCRTextLine(text="Urinary Tract Infections 250-500 mg", confidence=0.95),
     ]
     assert extract_active_ingredients(lines) == []
+
+
+def test_exact_product_requires_strength_dosage_form_and_release_profile():
+    dr_candidate = {
+        "medicine_name": "Exampleprazole 20 MG Delayed Release Oral Capsule",
+        "generic_name": "Exampleprazole",
+        "strength": "20 mg",
+        "dosage_form": "Delayed-Release Capsule",
+        "active_ingredients": ["exampleprazole"],
+    }
+
+    # Missing strength -> INGREDIENT_ONLY
+    ev_no_str = evaluate_exact_product_evidence(
+        candidate=dr_candidate,
+        extracted_ingredients=["exampleprazole"],
+        extracted_strength=None,
+        extracted_dosage_form="Capsule",
+        extracted_release_type="DR",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev_no_str["is_exact"] is False
+    assert ev_no_str["match_level"] == "INGREDIENT_ONLY"
+    assert ev_no_str["missing_fields"] == ["strength"]
+
+    # Missing dosage form -> INGREDIENT_ONLY
+    ev_no_df = evaluate_exact_product_evidence(
+        candidate=dr_candidate,
+        extracted_ingredients=["exampleprazole"],
+        extracted_strength="20 mg",
+        extracted_dosage_form=None,
+        extracted_release_type="DR",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev_no_df["is_exact"] is False
+    assert ev_no_df["match_level"] == "INGREDIENT_ONLY"
+    assert ev_no_df["missing_fields"] == ["dosage_form"]
+
+    # Missing modified-release profile on DR candidate -> INGREDIENT_ONLY
+    ev_no_rel = evaluate_exact_product_evidence(
+        candidate=dr_candidate,
+        extracted_ingredients=["exampleprazole"],
+        extracted_strength="20 mg",
+        extracted_dosage_form="Capsule",
+        extracted_release_type=None,
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev_no_rel["is_exact"] is False
+    assert ev_no_rel["match_level"] == "INGREDIENT_ONLY"
+    assert ev_no_rel["missing_fields"] == ["release_profile"]
+
+    # Conflicting release profile (ER vs DR) -> CONFLICTING
+    ev_bad_rel = evaluate_exact_product_evidence(
+        candidate=dr_candidate,
+        extracted_ingredients=["exampleprazole"],
+        extracted_strength="20 mg",
+        extracted_dosage_form="Capsule",
+        extracted_release_type="ER",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev_bad_rel["is_exact"] is False
+    assert ev_bad_rel["match_level"] == "CONFLICTING"
+
+    # Full match (base form 'Capsule' + explicit 'DR' matches 'Delayed-Release Capsule')
+    ev_full = evaluate_exact_product_evidence(
+        candidate=dr_candidate,
+        extracted_ingredients=["exampleprazole"],
+        extracted_strength="20 mg",
+        extracted_dosage_form="Capsule",
+        extracted_release_type="DR",
+        require_ingredient_evidence=True,
+        require_full_product_evidence=True,
+    )
+    assert ev_full["is_exact"] is True
+    assert ev_full["match_level"] == "EXACT_PRODUCT"
+    assert ev_full["missing_fields"] == []
+
+
+def test_release_type_regex_avoids_company_name_dr_prefix():
+    assert extract_release_type([OCRTextLine(text="Mfd. by: Dr. Reddy's Laboratories", confidence=0.95)]) is None
+    assert extract_release_type([OCRTextLine(text="OMEPRAZOLE DR USP 20 MG", confidence=0.95)]) == "DR"
+    assert extract_release_type([OCRTextLine(text="Delayed-Release Capsules", confidence=0.95)]) == "DR"
+    assert extract_release_type([OCRTextLine(text="Extended Release Tablets", confidence=0.95)]) == "ER"
+
+
+def test_fusion_treats_ingredient_only_match_as_partial():
+    """High-score candidate missing packaging strength must not be CONFIRMED."""
+    cand = CandidateMatch(
+        medicine_id="SYN-2",
+        medicine_name="Examplecillin 500 MG Oral Capsule",
+        generic_name="Examplecillin",
+        strength="500 mg",
+        dosage_form="Capsule",
+        active_ingredients=["examplecillin"],
+        similarity_score=0.92,
+        matched_token="Examplecillin",
+    )
+    fields_no_strength = StructuredFields(
+        medicine_name=ExtractedField(value="Examplecillin"),
+        generic_name=ExtractedField(value="Examplecillin"),
+        strength=ExtractedField(value=None),
+        dosage_form=ExtractedField(value="Capsule"),
+    )
+    assessment = compute_cv_ocr_fusion(
+        cv_class="paracetamol_500mg_tablet",
+        cv_confidence=0.35,
+        cv_threshold=0.60,
+        ocr_fields=fields_no_strength,
+        candidate_matches=[cand],
+        matched_medicine=None,
+    )
+    assert assessment.identification_status == "PARTIAL"
+    assert any("ingredient-only" in r.lower() for r in assessment.reasons)
