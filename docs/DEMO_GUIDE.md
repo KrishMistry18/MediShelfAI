@@ -107,9 +107,9 @@ This presentation script provides a structured, repeatable 5-minute demonstratio
 ## 6. Live Model Insights & Viva Defense (4:15 – 5:00)
 
 **Presenter Script:**
-> *"The Model Insights page is powered directly by physical checkpoints on disk, not hardcoded strings. If a model is retrained, the UI reflects the true metrics immediately.*
+> *"The Model Insights page reads stored benchmark artifacts. Retraining alone does not validate the numbers: a separate evaluation must regenerate consistent metrics for the exact checkpoint.*
 > 
-> *Notice our transparent limitations: the MobileNetV3 model is a 10-class classifier with 80% Top-3 accuracy on held-out samples. The 99.56% storage risk accuracy is explicitly documented as simulation-derived kinetics, not clinical trials. This scientific honesty ensures clinical evaluators can trust the system boundaries."*
+> *The MobileNetV3 model is a 10-class classifier. Its committed accuracy artifacts disagree, so current visual and fusion accuracy claims are withheld until reproduced. The storage-risk artifacts report 99.56% accuracy on simulated labels, not clinical trials."*
 
 **Action:**
 1. Navigate to **Model Insights** (`/models`).
