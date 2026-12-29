@@ -116,28 +116,64 @@ def test_classifier_predict_returns_ranked_predictions():
 # 4. FastAPI POST /api/scan Endpoint Tests
 # ---------------------------------------------------------------------------
 
-def test_api_scan_success_high_confidence():
+def test_api_scan_cv_only_uncorroborated_returns_partial_match():
+    """
+    When EasyOCR cannot read the drug name cleanly from a rotated/busy label
+    (here paracetamol_500mg_tablet/pkg_030.jpg), CV alone must NOT be promoted
+    to IDENTIFIED/is_confident=True. It must return PARTIAL_MATCH while still
+    exposing the CV prediction and documented monograph bounds for review.
+    """
     test_img = PROJECT_ROOT / "ml" / "datasets" / "test" / "paracetamol_500mg_tablet" / "pkg_030.jpg"
     with open(test_img, "rb") as f:
         response = client.post(
             "/api/scan?threshold=0.10",
-            files={"file": ("paracetamol.jpg", f, "image/jpeg")}
+            files={"file": ("paracetamol.jpg", f, "image/jpeg")},
         )
 
     assert response.status_code == 200
     data = response.json()
-    assert data["is_confident"] is True
     assert data["predicted_class"] == "paracetamol_500mg_tablet"
-    assert data["recognized"] is True
-    assert data["medicine"]["medicine_id"] in {"MED-001", "RXN-1100005"}
-    assert data["medicine"]["generic_name"].lower() in {"paracetamol", "acetaminophen"}
-    assert data["storage_requirements"] is not None
+    assert data["product_status"] == "PARTIAL_MATCH"
+    assert data["is_confident"] is False
+    assert data["recognized"] is False
+    assert data["medicine"]["medicine_id"] == "MED-001"
     assert data["storage_requirements"]["min_temperature"] == 20.0
     assert data["storage_requirements"]["max_temperature"] == 25.0
-    # ocr_status reports the real outcome of the OCR stage. "unavailable" is a legitimate
-    # value on machines without the EasyOCR weights, and must not be conflated with a
-    # low-quality capture.
     assert data["ocr_status"] in {"completed", "skipped_low_quality", "unavailable"}
+
+
+def test_api_scan_success_high_confidence():
+    """Clean, readable label corroboration must resolve to IDENTIFIED with is_confident=True."""
+    from PIL import ImageDraw, ImageFont
+
+    im = Image.new("RGB", (640, 260), color=(220, 218, 210))
+    draw = ImageDraw.Draw(im)
+    try:
+        font_lg = ImageFont.truetype("arial.ttf", 44)
+        font_sm = ImageFont.truetype("arial.ttf", 30)
+    except OSError:
+        font_lg = ImageFont.load_default()
+        font_sm = font_lg
+    draw.text((40, 50), "Amoxicillin", fill=(20, 20, 20), font=font_lg)
+    draw.text((40, 120), "500 mg Capsule", fill=(20, 20, 20), font=font_sm)
+    draw.text((40, 180), "EXP 08/2028", fill=(40, 40, 40), font=font_sm)
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=95)
+    buf.seek(0)
+
+    response = client.post(
+        "/api/scan?threshold=0.10",
+        files={"file": ("amoxicillin_label.jpg", buf, "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["ocr_status"] == "completed"
+    assert data["product_status"] == "IDENTIFIED"
+    assert data["is_confident"] is True
+    assert data["recognized"] is True
+    assert "amoxicillin" in data["medicine"]["generic_name"].lower()
+    assert data["storage_requirements"] is not None
 
 
 

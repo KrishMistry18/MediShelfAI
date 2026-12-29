@@ -1,14 +1,14 @@
 # MediShelf AI — Model Governance, Capabilities & Known Limitations
 
 > [!WARNING]
-> **Responsible AI & Clinical Disclaimer**  
-> MediShelf AI is an educational prototype and engineering demonstration. It is **not certified by the FDA, EMA, or any healthcare regulatory authority** for medical diagnosis, drug administration, or pharmaceutical safety assessment. It does not interface with physical temperature/humidity data loggers and must not be used to decide whether an expired or temperature-exposed medicine should be consumed or discarded. Always inspect physical packaging and consult a licensed pharmacist.
+> **Responsible AI & Non-Clinical Disclaimer**
+> MediShelf AI is an educational prototype and engineering demonstration. It is **not certified by the FDA, EMA, or any healthcare regulatory authority**. It does not connect to physical temperature/humidity loggers and must not be used to decide whether an expired or temperature-exposed medicine is safe to take or should be discarded. Always inspect physical packaging and consult a licensed pharmacist.
 
 ---
 
-## 1. Overview of System Machine Learning Architecture
+## 1. Hybrid Architecture
 
-MediShelf AI utilizes a hybrid architecture that separates **closed-set computer vision**, **open-world OCR candidate retrieval**, **transparent multimodal decision fusion**, and **bifurcated storage risk assessment**:
+MediShelf AI separates **closed-set computer vision**, **open-world OCR candidate retrieval**, **evidence fusion**, and **bifurcated storage assessment**:
 
 ```text
                +-----------------------------------+
@@ -33,8 +33,10 @@ MediShelf AI utilizes a hybrid architecture that separates **closed-set computer
                                  |
                                  v
                  +-------------------------------+
-                 |  Multimodal Decision Fusion   |
-                 |  (CONFIRMED/PARTIAL/DIVERGENT)|
+                 |  Evidence Fusion & Arbitration|
+                 |  (IDENTIFIED / LIKELY_MATCH / |
+                 |   PARTIAL_MATCH / CONFLICT /  |
+                 |   UNKNOWN)                    |
                  +-------------------------------+
                                  |
                  +---------------+---------------+
@@ -42,7 +44,7 @@ MediShelf AI utilizes a hybrid architecture that separates **closed-set computer
                  v                               v
     +------------------------+      +------------------------+
     |  Deterministic Rules   |      |  GradientBoosting ML   |
-    |  (Monograph Boundaries)|      |  (15 Feature Schema)   |
+    |  (Monograph Boundaries)|      |  (15 Features, Rules)  |
     +------------------------+      +------------------------+
 ```
 
@@ -51,84 +53,94 @@ MediShelf AI utilizes a hybrid architecture that separates **closed-set computer
 ## 2. Model 1: Computer Vision Packaging Classifier
 
 ### Technical Architecture
-- **Backbone**: MobileNetV3-Small (Transfer Learning on PyTorch)
-- **Trained Classes**: Exactly **10 packaging classes**:
-  1. `amoxicillin_500mg`
-  2. `aspirin_81mg`
-  3. `atorvastatin_20mg`
-  4. `cetirizine_10mg`
-  5. `ibuprofen_200mg`
-  6. `lisinopril_10mg`
-  7. `metformin_500mg`
-  8. `omeprazole_20mg`
-  9. `paracetamol_500mg`
-  10. `sertraline_50mg`
-- **Input Dimensions**: $224 \times 224$ pixels, RGB normalized to ImageNet statistics.
-- **Checkpoint Location**: [`ml/checkpoints/best_model.pth`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/ml/checkpoints/best_model.pth) (6.4 MB).
+
+- **Backbone**: `mobilenet_v3_small` (PyTorch)
+- **Active Checkpoint**: `ml/artifacts/model/medicine_classifier.pt` (`6,730,083` bytes, SHA-256 `8d7df5ded42f3e55bab947bcd685e77aa797cef5d53be2a98df1f0bb4115194d`)
+- **Trained Classes (10, canonical alphabetical order)**:
+  1. `amoxicillin_500mg_capsule`
+  2. `atorvastatin_20mg_tablet`
+  3. `cetirizine_10mg_tablet`
+  4. `ciprofloxacin_500mg_tablet`
+  5. `humulin_r_100u_vial`
+  6. `ibuprofen_400mg_tablet`
+  7. `losartan_50mg_tablet`
+  8. `metformin_500mg_tablet`
+  9. `omeprazole_20mg_capsule`
+  10. `paracetamol_500mg_tablet`
+- **Input Size / Gate**: `224 × 224` RGB (`Resize((224, 224))`, ImageNet normalization), confidence threshold `0.60`.
+
+### Verified Evaluation Results (`ml/artifacts/verification_report.json`)
+
+| Split         | Samples |             Top-1 |             Top-3 |   Macro F1 | Notes                                        |
+| :------------ | ------: | ----------------: | ----------------: | ---------: | :------------------------------------------- |
+| Held-out Test |      50 | **44.0% (22/50)** | **68.0% (34/50)** | **0.4219** | Primary closed-set benchmark                 |
+| Validation    |      50 |     38.0% (19/50) |     52.0% (26/50) |     0.3771 | Mostly unseen v3 cohort                      |
+| Training      |     200 |   90.5% (181/200) |   97.0% (194/200) |     0.9054 | Legacy v2 cohort (196/200); **not** held-out |
+| Raw Combined  |     300 |   74.0% (222/300) |   84.7% (254/300) |     0.7413 | Descriptive union (includes training)        |
 
 ### Documented Limitations
-1. **Closed-Set Constraint**:
-   The visual classifier knows only 10 visual packaging classes. When shown any of the other 27,316 medicines in the catalogue, its softmax output will still distribute probabilities across these 10 classes.
-   *Mitigation*: The system pairs CV with OCR and candidate retrieval. If visual prediction conflicts with extracted packaging text, fusion marks the verdict as `DIVERGENT` or defers to OCR candidate matching.
-2. **Small Evaluation Dataset**:
-   The held-out evaluation set contains **10 images** (1 per class). On this small split:
-   - **Top-1 Accuracy**: **50.0%**
-   - **Top-3 Accuracy**: **80.0%**
-   Because 1 test image corresponds to 10 percentage points, metrics must be interpreted as qualitative indicators rather than high-precision statistical guarantees.
-3. **Data-Starved Training Regime**:
-   Training accuracy reached 74% against a validation accuracy of 50%. The model exhibits symptoms of a data-constrained regime common in small packaging datasets.
+
+1. **Closed-Set Constraint**: Softmax distributes scores across only 10 trained classes; it cannot recognize the other 27,316 records in the knowledge base visually.
+2. **Large Generalization Gap & Cohort Skew**: `train/` holds 196/200 legacy v2 images (`pkg_001`–`pkg_020`), while `val/` and `test/` each hold 48/50 v3 images (`pkg_021`–`pkg_030`). On the truly unseen v3 cohort (`n=100`), this checkpoint achieves **41.0% Top-1** and **60.0% Top-3**.
+3. **Repackager White-Label Templates**: Multiple classes contain nearly identical `900×384` RemedyRepack labels (same purple stripe, layout, and QR code), differing only in small text unreadable at `224×224`.
+4. **Strength Label Noise**: Dataset harvesting filtered by ingredient and dosage form rather than exact strength (e.g., `train/atorvastatin_20mg_tablet/pkg_007.jpg` depicts `80 mg`).
+5. **Small Evaluation Denominator**: With `n=50` (5 per class), each test image shifts Top-1 accuracy by `2.0` percentage points and per-class recall by `20.0` percentage points.
 
 ---
 
-## 3. Model 2: Optical Character Recognition (OCR) Engine
+## 3. Model 2: EasyOCR + FTS5 Retrieval + Multimodal Fusion
 
 ### Technical Architecture
-- **Engine**: EasyOCR 1.7.2 (CRAFT text detection + CRNN text recognition).
-- **Preprocessing**: Grayscale conversion, CLAHE (Contrast Limited Adaptive Histogram Equalization), bilateral filtering, and image quality assessment (Laplacian blur score, brightness).
-- **Post-Processing**: Regex-based token extractors for expiry dates (`EXP`, `EXPIRY`, `MM/YYYY`, `DD/MM/YYYY`), batch/lot numbers (`LOT`, `BATCH`, `B.NO`), dosage strengths (`500mg`, `20mg/ml`), and dosage forms.
 
-### Documented Limitations
-1. **Optical Distortion on Cylindrical Packaging**:
-   Text on curved medicine bottles, ampoules, and blisters suffers from radial distortion, leading to missed tokens.
-2. **Character Confusions**:
-   Common OCR confusions (`0` $\leftrightarrow$ `O`, `1` $\leftrightarrow$ `I`, `5` $\leftrightarrow$ `S`, `8` $\leftrightarrow$ `B`) can corrupt active ingredient spelling and batch codes.
-   *Mitigation*: The candidate retrieval engine generates spelling permutations and computes normalized Levenshtein similarity against indexed generic names.
-3. **Multilingual Limitations**:
-   The bundled model is configured for English text (`en`). Non-Latin packaging (e.g. Hindi, Arabic, Cyrillic) is not currently supported.
+- **OCR Engine**: EasyOCR `1.7.2` (CRAFT detector + CRNN recognizer, English only, CPU mode, `download_enabled=False`).
+- **Preprocessing**: Rescale max dimension to `1280 px`, LAB-channel CLAHE enhancement, quality gate (`min 64×64`, Laplacian blur `>= 45.0`, mean brightness `38.0–238.0`).
+- **Structured Parsing**: Regex extraction for expiry (`EXP`/`MM/YYYY` normalized to `YYYY-MM`), batch/lot, strength, dosage form, and active ingredient lookup.
+
+### Verified Live `POST /api/scan` Regression Audit (`ml/datasets/test`, `n=50`)
+
+> **Regression Audit Notice:** `ml/datasets/test` (`n=50`) has been inspected during engineering diagnostics; treat these figures strictly as a **regression audit** on a reused cohort, **not** an independent post-development validation set. Reproduce with `python tools/evaluate_multimodal.py`.
+
+- **OCR Execution**: `37/50` completed (`13/50` = **26.0%** rejected by quality gate as `skipped_low_quality`); `35/50` detected text.
+- **Ingredient-Level OCR Retrieval**: Top-1 recall **62.0% (31/50)** (`83.8%` on `37` OCR-completed); Top-3 recall **64.0% (32/50)**.
+- **Strict Exact-Product Gate (Strictly Separated Denominators)**:
+  - `IDENTIFIED` (`EXACT_PRODUCT`): `14` predicted (`8` with divergent closed-set CV fusion).
+    - **Exact-Product Precision (visually audited physical labels)**: **100.0% (14/14)** (`0` unaudited).
+    - **Ingredient Precision (folder ingredient)**: **100.0% (14/14)** _(Wilson 95% CI lower bound ~`78.5%`)_.
+    - **Recall / Correct ID Rate**: **28.0% (14/50)**; **False ID Rate**: **0.0% (0/50)**; **FDR**: **0.0% (0/14)**.
+  - `LIKELY_MATCH`: `0` predicted (`0/50`).
+  - `IDENTIFIED + LIKELY_MATCH` **Prediction Coverage**: **28.0% (14/50)**; **Correct ID Rate**: **28.0% (14/50)**.
+  - **Abstention Rate**: **72.0% (36/50)** (`PARTIAL_MATCH: 17` [14 right folder ingredient; **1 `INGREDIENT_ONLY`** missing strength & `DR` release profile], `CONFLICTING_EVIDENCE: 5`, `UNKNOWN: 14`).
+  - Mean CPU wall latency: `6.6 s` per image (uncontended CPU EasyOCR).
+- **Dataset Label Audit**: Visual inspection of all `15` previously `IDENTIFIED` images revealed that **7 of 15 (46.7%)** folder names disagreed with the actual printed packaging label on strength or combination ingredients (e.g., `amoxicillin 250 mg` in `500mg` folder; `acetaminophen 250 mg / ibuprofen 125 mg` in `ibuprofen_400mg_tablet` folder). Folder labels are **not** authoritative for exact-product grading.
+
+### Multimodal Safeguards & Residual Failure Modes
+
+1. **Previously Observed False High-Confidence Hits (Mitigated)**: Pre-safeguard evaluation yielded `2` false `IDENTIFIED` hits (`cetirizine_10mg_tablet/pkg_027.jpg` matched `Ahist Antihistamine` chlorcyclizine at `0.93`; `ciprofloxacin_500mg_tablet/pkg_024.jpg` matched a yellow fever vaccine suspension at `0.88`) and `1` false `LIKELY_MATCH` (`ibuprofen_400mg_tablet/pkg_022.jpg` matched `Medicaine Sting` at `0.67`). Adding general boilerplate/therapeutic/dosing-table stopwords, removing circular `top_cand.active_ingredients` self-comparison in `fusion.py`, requiring active-ingredient grounding in `check_exact_product_match()`/`scan.py`, and adding competing-candidate conflict detection downgraded all three to `PARTIAL_MATCH`.
+2. **Quality-Gate Over-Rejection on White-Background Product Shots**: `13/50` (`26.0%`) DailyMed images are still skipped before OCR (`skipped_low_quality`), limiting overall coverage to `28.0%`.
+3. **High-Abstention / Low-Recall Tradeoff**: Requiring strict exact-product evidence (active ingredient, strength, base dosage form, and applicable release profile) maximizes safety on `n=50` (`0` wrong IDs) at the cost of abstaining on `72.0%` of images (`17` `PARTIAL_MATCH` including `1` `INGREDIENT_ONLY`, `5` `CONFLICTING_EVIDENCE`, `14` `UNKNOWN`).
+4. **Optical, Rotation & Language Limits**: Rotated cartons (e.g., 90° Drug Facts panels), non-English packaging (e.g., Spanish OTC labels), and curved bottles degrade EasyOCR accuracy; only English (`en`) is configured.
 
 ---
 
-## 4. Model 3: Storage Risk ML Classifier
+## 4. Model 3: Storage-Risk ML Classifier
 
 ### Technical Architecture
-- **Algorithm**: `GradientBoostingClassifier` (scikit-learn) with 100 estimators.
-- **Feature Vector**: 15 features including:
-  - `temp_excursion_c`: Degrees Celsius deviation outside permissible range.
-  - `duration_hours`: Cumulative excursion duration.
-  - `excursion_severity_index`: Degree-hours ($|\Delta T| \times t$).
-  - `humidity_excursion_pct`: Relative humidity deviation.
-  - `dosage_form_encoded`: Sensitivity tier of dosage form (e.g. liquid vs solid oral).
-  - `is_cold_chain`: Indicator for refrigerated products (2–8°C).
+
+- **Algorithm**: `GradientBoostingClassifier` (scikit-learn `1.9.0`, `100` estimators, `max_depth=4`, `learning_rate=0.1`, `random_state=42`).
+- **Active Checkpoint**: `ml/artifacts/storage_risk/model.joblib` (`699,273` bytes, SHA-256 `483e8fef75872cf4579656b88481bf08c16c7f2b264a044ce0ef03d6fbafeef4`).
+- **Features (15 exact names)**: `temperature`, `humidity`, `storage_min_temp`, `storage_max_temp`, `temp_deviation_below`, `temp_deviation_above`, `temp_deviation_magnitude`, `excursion_duration_hours`, `excursion_severity_index`, `requires_cold_chain`, `is_liquid_or_injection`, `has_humidity_requirement`, `humidity_deviation`, `days_to_expiry`, `near_expiry`.
 - **Target Classes**: `LOW`, `MODERATE`, `HIGH`.
-- **Checkpoint Location**: [`ml/checkpoints/storage_risk_pipeline.joblib`](file:///c:/Users/Admin/Desktop/Krish/Projects/MediShelf_AI/ml/checkpoints/storage_risk_pipeline.joblib).
 
 ### Documented Limitations & Scientific Caveats
-1. **Simulation-Derived Ground Truth (NOT Clinical Trials)**:
-   The training dataset comprises **6,000 synthetic excursion scenarios** generated via Arrhenius-derived degradation simulations and accelerated stability study heuristics.
-   *Critical Caveat*: The **99.56% reported accuracy** measures how faithfully the GradientBoosting model learned the synthetic simulation rules. It **does NOT indicate 99.56% real-world chemical degradation accuracy** across commercial pharmaceuticals.
-2. **Dominant Feature Bias**:
-   Feature importance analysis reveals that `excursion_severity_index` accounts for **85.19%** of the model's total predictive weight. While physically intuitive, this means the model behaves largely as a nonlinear threshold function on degree-hours.
-3. **Absence of Real Humidity Interaction Data**:
-   Humidity degradation kinetics vary widely depending on blister foil permeability (PVC vs Alu-Alu) and desiccants. In the absence of real packaging barrier data, humidity estimates are approximations.
+
+1. **Deterministic Rule Simulation (NOT Arrhenius / Clinical Data)**: Labels in `ml/data/storage_risk_dataset.csv` (`6,000` rows: `LOW 2,646`, `MODERATE 1,741`, `HIGH 1,613`) were generated by piecewise threshold rules in `determine_risk_label()` (`ml/data/generate_storage_risk_dataset.py`). The **99.56% test accuracy (896/900)** and **0.9958 Macro F1** measure how well the tree ensemble learned those Python rules — **not** real-world pharmaceutical degradation accuracy.
+2. **Dominant Feature**: `excursion_severity_index` (`|ΔT| × hours`) carries **85.19%** of feature importance. Brief excursions can therefore score `LOW` risk even while breaching monograph limits.
+3. **Zero-Variance Humidity Features**: `has_humidity_requirement` and `humidity_deviation` are constantly `0` in the simulation dataset because the 25 CSV monographs do not quantify numeric RH bounds.
 
 ---
 
-## 5. Storage Assessment: Rules vs. ML Bifurcation
+## 5. Rules vs. ML Precedence
 
-To prevent AI hallucination and protect user safety:
-1. **Strict Monograph Segregation**:
-   - Curated foundation monographs (25 SKUs) have quantified temperature boundaries (e.g., 20–25°C or 2–8°C).
-   - Ingested RxNorm clinical concepts (27,301 SKUs) have `NULL` temperature limits because NLM RxNorm provides terminology concepts, not storage tolerances.
-2. **Deterministic Precedence**:
-   - If an environmental excursion occurs, the deterministic engine flags `OUTSIDE_DOCUMENTED_RANGE` regardless of the ML risk level.
-   - If a medicine lacks quantified storage limits, the system strictly outputs **`INSUFFICIENT_DATA`** and sets `ml_risk.is_available = false`. It never fabricates an allowable range.
+- Curated monographs (`25` SKUs) carry documented temperature bounds.
+- Pure RxNorm concepts (`27,301` SKUs) retain `NULL` bounds; `/api/storage-risk/predict` returns `INSUFFICIENT_DATA` and `ml_risk.is_available = false`.
+- Whenever observed conditions breach documented bounds, deterministic compliance (`OUTSIDE_DOCUMENTED_RANGE`) always remains visible alongside the ML estimate.

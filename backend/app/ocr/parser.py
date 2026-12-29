@@ -61,7 +61,7 @@ STRENGTH_PATTERNS = [
 RELEASE_TYPE_PATTERNS = [
     (re.compile(r"\b(?:sustained[- ]release|SR)\b", re.IGNORECASE), "SR"),
     (re.compile(r"\b(?:extended[- ]release|XR|ER|XL)\b", re.IGNORECASE), "ER"),
-    (re.compile(r"\b(?:delayed[- ]release|DR)\b", re.IGNORECASE), "DR"),
+    (re.compile(r"\b(?:delayed[- ]release|DR(?!\.\s*[A-Za-z]))\b", re.IGNORECASE), "DR"),
     (re.compile(r"\b(?:controlled[- ]release|CR)\b", re.IGNORECASE), "CR"),
     (re.compile(r"\b(?:immediate[- ]release|IR)\b", re.IGNORECASE), "IR"),
 ]
@@ -334,6 +334,21 @@ _GENERIC_LABEL_WORDS = {
     "CAUTION", "BATCH", "LOT", "DATE", "EXP", "MFG", "MFR", "LIC", "NO",
     "LITER", "PRODUCT", "PACKAGE", "FORMULA", "MOTOR", "OIL", "FLUID",
     "INDUSTRIAL", "SOLVENT",
+    # Therapeutic class, Drug Facts section headers, and clinical indication words
+    # (must never independently trigger product identification via FTS5)
+    "ANTIHISTAMINE", "ANALGESIC", "ANTIPYRETIC", "ANTIBIOTIC", "ANTIBACTERIAL",
+    "ANTIINFLAMMATORY", "DECONGESTANT", "EXPECTORANT", "SUPPRESSANT", "LAXATIVE",
+    "ALLERGY", "RELIEF", "RELIEVER", "RELIEVING", "REDUCER", "FEVER", "PAIN",
+    "COLD", "FLU", "COUGH", "SINUS", "EXTRA", "EASY", "SWALLOW",
+    "FACTS", "PURPOSE", "USES", "WARNINGS", "DIRECTIONS", "ACTIVE", "INACTIVE",
+    "INGREDIENT", "INGREDIENTS", "ORIGINAL", "PRESCRIPTION", "STRENGTH",
+    "SYMPTOMS", "TEMPORARILY", "RELIEVES", "QUESTIONS", "DISTRIBUTED",
+    "INFECTION", "INFECTIONS", "INFECTIOUS", "DOSAGE", "FREQUENCY", "DURATION", "DURATIONS",
+    "USUAL", "DOSE", "SINGLE", "EVERY", "HOURS", "DAYS", "WEEKS", "MONTHS",
+    "SKIN", "BONE", "JOINT", "STRUCTURE", "DIARRHEA", "TYPHOID", "PLAGUE",
+    "ANTHRAX", "SINUSITIS", "CYSTITIS", "PROSTATITIS", "URETHRAL", "CERVICAL",
+    "URINARY", "RESPIRATORY", "TRACT", "COMPLICATED", "UNCOMPLICATED",
+    "ACUTE", "CHRONIC", "EXPOSURE", "POST", "STING", "MEDICATED", "DRUG", "DRUGS",
 }
 
 

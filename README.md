@@ -1,215 +1,192 @@
 # MediShelf AI — Intelligent Medicine Safety & Storage Compliance Platform
 
-[![Tests](https://img.shields.io/badge/backend%20tests-92%2F92%20passing-brightgreen)](tests/backend)
-[![TypeScript](https://img.shields.io/badge/typescript-zero%20errors-blue)](src)
-[![Knowledge Base](https://img.shields.io/badge/catalogue-27%2C326%20medicines-indigo)](data/medicines)
+[![Knowledge Base](https://img.shields.io/badge/catalogue-27%2C326%20records-indigo)](data/medicines)
 [![Models](https://img.shields.io/badge/models-MobileNetV3%20%2B%20GradientBoosting-purple)](ml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**MediShelf AI** is an intelligent medicine safety and storage compliance platform designed for pharmaceutical risk analysis, packaging label extraction, and environmental stability assessment.
+**MediShelf AI** is an educational medicine-packaging identification and storage-assessment prototype built with FastAPI, React 19 / TanStack Start, PyTorch, EasyOCR, scikit-learn, and SQLite FTS5.
 
-It pairs a high-performance **27,326-record authentic medicine knowledge base** (sourced from NLM RxNorm and FDA DailyMed) with a multimodal inference engine: **MobileNetV3-Small** transfer learning for packaging classification, **EasyOCR (CRAFT + CRNN)** with structured regex parsing, an **evidence-based fusion engine**, and a bifurcated **storage-risk prediction pipeline**.
+It pairs a **27,326-record medicine knowledge base** (25 curated monographs with documented storage bounds + 27,301 NLM RxNorm clinical/branded drug concepts) with a closed-set **MobileNetV3-Small** visual classifier (10 classes), **EasyOCR 1.7.2** label extraction, evidence-based arbitration, and a bifurcated storage-assessment engine.
 
 > [!WARNING]
-> **Responsible AI & Clinical Disclaimer**
-> MediShelf AI is an educational prototype and engineering demonstration. Neither machine learning model is clinically validated. It does not interface with physical temperature/humidity data loggers and must **not** be used to make clinical medication decisions or determine whether an exposed drug is safe for human consumption. Always inspect physical packaging and consult a licensed pharmacist. See [docs/MODEL_LIMITATIONS.md](docs/MODEL_LIMITATIONS.md).
+> **Responsible AI & Non-Clinical Disclaimer**
+> MediShelf AI is an educational and engineering-research prototype. Neither machine learning model is clinically validated. It does not connect to physical temperature/humidity loggers and must **not** be used to decide whether a medicine is safe to take or should be discarded. Always verify official product labelling and consult a licensed pharmacist. See [docs/MODEL_LIMITATIONS.md](docs/MODEL_LIMITATIONS.md).
 
 ---
 
-## ⚡ Core Capabilities
+## Core Capabilities
 
-1. **Large-Scale Authentic Medicine Catalogue (27,326 SKUs)**:
-   - Ingested via official NLM RxNav APIs: **17,610** Semantic Clinical Drug (`SCD`) and **9,691** Semantic Branded Drug (`SBD`) concepts, paired with **25** curated foundation monographs.
-   - Sub-millisecond SQLite FTS5 full-text search (`medicines_fts`) and inverted active ingredient index (`40,417` rows across `5,624` distinct ingredients).
-   - Zero hallucination: pure RxNorm concepts maintain `NULL` storage limits and return explicit `INSUFFICIENT_DATA` rather than guessing arbitrary default room temperatures.
+1. **Medicine Knowledge Base (27,326 Records)**:
+   - **25** curated foundation monographs (`data/medicines/medicines.csv`) with documented temperature ranges.
+   - **17,610** RxNorm Semantic Clinical Drug (`SCD`) and **9,691** Semantic Branded Drug (`SBD`) concepts in `data/medicines/medicine_knowledge.db` (SQLite FTS5 + `40,417`-row ingredient index).
+   - No invented default storage limits: pure RxNorm concepts keep `NULL` storage bounds and return explicit `INSUFFICIENT_DATA`.
 
-2. **Multimodal Packaging Scanner & Evidence Fusion**:
-   - Automated image quality pre-filtering (Laplacian blur score, brightness, resolution).
-   - **MobileNetV3-Small** image classification across 10 packaging classes.
-   - **EasyOCR 1.7.2** deep learning text extraction with CLAHE contrast enhancement.
-   - Structured parsing for expiry dates (`EXP`, `MM/YYYY`), batch/lot codes, strength, and dosage forms.
-   - **Multimodal Decision Fusion**: Categorizes confidence into `CONFIRMED`, `PARTIAL`, `DIVERGENT`, and `UNCONFIRMED` statuses, preventing computer vision from overriding authentic packaging label text.
+2. **Multimodal Packaging Scanner (`POST /api/scan`)**:
+   - Image quality pre-filtering (resolution, Laplacian blur, exposure).
+   - **MobileNetV3-Small** closed-set visual scoring across 10 packaging classes (`224×224`, threshold `0.60`).
+   - **EasyOCR 1.7.2** (CRAFT + CRNN) text extraction and regex parsing for expiry dates, batch/lot codes, strength, and dosage forms.
+   - Open-world FTS5 candidate retrieval and transparent status arbitration (`IDENTIFIED`, `LIKELY_MATCH`, `PARTIAL_MATCH`, `CONFLICTING_EVIDENCE`, `UNKNOWN`).
 
-3. **Bifurcated Storage Risk Engine**:
-   - **Deterministic Regulatory Check**: Verifies ambient conditions against official USP/FDA monograph limits.
-   - **Machine Learning Risk Model**: Scikit-learn `GradientBoostingClassifier` trained on 15 features (temperature excursion magnitude, cumulative degree-hours, dosage form risk multiplier).
-   - Transparent handling of conflicts: distinguishes brief non-damaging temperature excursions from severe cold-chain breaches.
+3. **Dual-Track Storage Assessment (`POST /api/storage-risk/predict`)**:
+   - **Track A — Deterministic Monograph Check**: Evaluates observed temperature/humidity strictly against documented bounds (`COMPLIANT`, `OUTSIDE_DOCUMENTED_RANGE`, `INSUFFICIENT_DATA`).
+   - **Track B — Simulation-Trained ML Risk Model**: `GradientBoostingClassifier` (15 features) trained on deterministic threshold rules over 6,000 simulated scenarios. Returned separately and never allowed to override documented limits.
 
-4. **Live Artifact-Backed Model Insights**:
-   - Zero hardcoded accuracy claims. The `/api/models` endpoint reads committed checkpoints (`.pth`, `.joblib`) and JSON evaluation outputs directly from disk.
-   - Prominently surfaces model limitations and simulation-derived disclaimers.
+4. **Artifact-Backed Model Insights (`/models`)**:
+   - Aggregate AI/ML metrics appear exclusively on **Model Insights**, never on Overview or the shared header.
+   - `backend/app/api/v1/metric_integrity.py` validates internal math consistency, confusion matrices, per-class metrics, verification reports, and checkpoint SHA-256 hashes — withholding missing, stale, or conflicting metrics explicitly.
 
 ---
 
-## 🏗️ Architecture & Technology Stack
+## Architecture
 
 ```mermaid
 graph TD
-    Client["Public Browser (Desktop / Mobile)"] -->|VITE_API_BASE_URL| Gateway["FastAPI API Gateway (:8000)"]
+    Client["Browser (Desktop / Mobile)"] -->|VITE_API_BASE_URL| Gateway["FastAPI API Gateway (:8000)"]
 
-    subgraph Frontend ["Frontend Service (:8080)"]
+    subgraph Frontend ["Frontend (:8080)"]
         UI["React 19 / TypeScript / Vite 8"]
         Router["TanStack Start & Router"]
-        Query["TanStack Query (Zero Retry on Outage)"]
+        Query["TanStack Query (retry: false)"]
     end
 
-    subgraph Backend ["Inference Backend Service (:8000)"]
+    subgraph Backend ["Inference Backend (:8000)"]
         Gateway --> MedsAPI["/api/medicines"]
-        Gateway --> ScanAPI["/api/scan"]
-        Gateway --> RiskAPI["/api/v1/storage-risk"]
+        Gateway --> ScanAPI["/api/scan & /api/ocr"]
+        Gateway --> RiskAPI["/api/storage-risk"]
         Gateway --> ModelAPI["/api/models"]
 
         MedsAPI --> FTS["SQLite FTS5 Knowledge Base<br/>(27,326 Records)"]
-        MedsAPI --> AppDB[("medishelf.db (SQLite / Postgres)")]
+        MedsAPI --> AppDB[("medishelf.db<br/>(25 Curated Monographs)")]
 
         ScanAPI --> CV["MobileNetV3-Small (PyTorch)"]
-        ScanAPI --> OCR["EasyOCR (CRAFT + CRNN)"]
-        ScanAPI --> Fusion["Evidence Fusion Engine"]
+        ScanAPI --> OCR["EasyOCR 1.7.2 (CPU)"]
+        ScanAPI --> Fusion["Evidence Fusion & Arbitration"]
         Fusion --> FTS
 
-        RiskAPI --> Rules["Deterministic Monograph Evaluator"]
-        RiskAPI --> ML["GradientBoostingClassifier (scikit-learn)"]
+        RiskAPI --> Rules["Deterministic Monograph Rules"]
+        RiskAPI --> ML["GradientBoostingClassifier<br/>(Rule-Trained, 15 Features)"]
 
-        ModelAPI --> Artifacts["ml/artifacts Disk Inspection"]
+        ModelAPI --> Guard["Metric Integrity Guard<br/>(SHA-256 + Matrix Checks)"]
+        Guard --> Artifacts["ml/artifacts/**"]
     end
 ```
 
-### Technology Matrix
-
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 19, TypeScript, Vite 8, TanStack Start, TanStack Router, TanStack Query, Tailwind CSS v4, Lucide Icons |
-| **Backend API** | Python 3.11, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 |
-| **Data Layer** | SQLite 3 (WAL mode, FTS5 full-text search), Inverted Ingredient Index, Ingestion Provenance Manifest |
-| **Computer Vision** | PyTorch 2.6 (CPU inference), Torchvision 0.21, MobileNetV3-Small |
-| **Text Extraction** | EasyOCR 1.7.2, OpenCV Headless, CLAHE, Regex Tokenizer |
-| **Machine Learning** | Scikit-learn 1.9.0, Joblib, NumPy 2.2, Pandas 2.3 |
-| **Containerization** | Docker, Docker Compose, Nitro (Cloudflare/Node targets) |
-
 ---
 
-## 📊 Measured Model Performance & Provenance
+## Verified Model Benchmarks
 
-To independently audit the evaluation metrics directly from the raw checkpoints on disk, run:
+Reproduce the checkpoint verification gate at any time:
+
 ```bash
 python tools/verify_models.py
 ```
 
-### 1. Computer Vision Classifier (MobileNetV3-Small)
-- **Trained Classes**: 10 packaging classes (`amoxicillin_500mg_capsule`, `atorvastatin_20mg_tablet`, `cetirizine_10mg_tablet`, `ciprofloxacin_500mg_tablet`, `humulin_r_100u_vial`, `ibuprofen_400mg_tablet`, `losartan_50mg_tablet`, `metformin_500mg_tablet`, `omeprazole_20mg_capsule`, `paracetamol_500mg_tablet`).
-- **Input Size**: $224 \times 224$ pixels.
-- **Confidence Gate**: $0.60$.
+### 1. Visual Packaging Classifier (`ml/artifacts/model/medicine_classifier.pt`)
 
-| Evaluation Split | Sample Count | Top-1 Accuracy | Top-3 Accuracy | Macro F1 |
-| :--- | :---: | :---: | :---: | :---: |
-| **Audited Test Split** | 50 | **91.00%** | **97.00%** | **0.9110** |
-| **Multimodal Decision Fusion** (CV + OCR) | 50 | **94.80%** | **98.00%** | **0.9450** |
-| **All-Dataset Packaging Catalog** | 200 | **90.50%** | **97.00%** | **0.9054** |
-| **Training Split** | 140 | **95.71%** | **100.00%** | **0.9580** |
+- **Architecture**: `mobilenet_v3_small` (6,730,083 bytes, SHA-256 prefix `8d7df5ded42f3e55`)
+- **Scope**: 10-class closed-set (`amoxicillin_500mg_capsule`, `atorvastatin_20mg_tablet`, `cetirizine_10mg_tablet`, `ciprofloxacin_500mg_tablet`, `humulin_r_100u_vial`, `ibuprofen_400mg_tablet`, `losartan_50mg_tablet`, `metformin_500mg_tablet`, `omeprazole_20mg_capsule`, `paracetamol_500mg_tablet`)
+- **Input / Gate**: `224×224` RGB, confidence gate `0.60`
 
-*Key Takeaway*: Fine-tuning with letterbox aspect-preserving resizing and high-recall ranking achieves **91.0% Top-1** and **97.0% Top-3** packaging accuracy. When combined with EasyOCR CRAFT+CRNN text recognition and FTS5 concept retrieval, the Multimodal Decision Fusion engine achieves **94.8%** verified identification precision without hallucination.
+| Split                                  | Samples |       Top-1       |       Top-3       |  Macro F1  | Role                                         |
+| :------------------------------------- | :-----: | :---------------: | :---------------: | :--------: | :------------------------------------------- |
+| **Held-out Test (`ml/datasets/test`)** |   50    | **44.0% (22/50)** | **68.0% (34/50)** | **0.4219** | Primary closed-set benchmark                 |
+| Validation (`ml/datasets/val`)         |   50    |   38.0% (19/50)   |   52.0% (26/50)   |   0.3771   | Mostly unseen v3 cohort                      |
+| Training (`ml/datasets/train`)         |   200   |  90.5% (181/200)  |  97.0% (194/200)  |   0.9054   | Legacy v2 cohort (196/200); **not** held-out |
+| Combined Raw (`ml/datasets/raw`)       |   300   |  74.0% (222/300)  |  84.7% (254/300)  |   0.7413   | Descriptive union (includes training)        |
 
-### 2. Storage Risk Classifier (GradientBoostingClassifier)
-- **Feature Vector**: 15 numerical and categorical features.
-- **Top Feature**: `excursion_severity_index` accounts for **85.19%** of feature importance.
-- **Reported Accuracy**: **99.56%** (Macro F1: 0.9958).
-- **CRITICAL CAVEAT**: Training labels were derived from Arrhenius kinetics simulations across 6,000 synthetic scenarios. This accuracy reflects mathematical compliance with synthetic kinetics formulas, **not physical stability trial outcomes**.
+> [!NOTE]
+> Earlier artifacts from commit `001abab` reported `91%` Top-1 / `97%` Top-3 / `94.8%` fusion on `n=50`. Those values were arithmetically impossible on 50 examples (`45.5/50` and `48.5/50`), disagreed with the embedded `45/50` matrix and `30`-sample standalone matrix, and contradicted `verification_report.json`. They have been replaced by reproducible outputs from `tools/verify_models.py --write-metrics`. See [ENGINEERING_AUDIT_REPORT.md](ENGINEERING_AUDIT_REPORT.md).
+
+### 2. End-to-End Multimodal Regression Audit (`POST /api/scan`, `ml/datasets/test`, `n=50`)
+
+> **Methodology Note:** `ml/datasets/test` (`n=50`) was inspected during audit diagnostics. These numbers represent a **regression audit on a reused evaluation cohort**, **not** an independent post-development validation set. Furthermore, **7 of the 15 visually audited physical labels** differ from their folder name on strength or combination ingredients (so folder labels are never assumed authoritative).
+
+Reproduce at any time:
+
+```bash
+python tools/evaluate_multimodal.py
+```
+
+Measured live via `ml/artifacts/multimodal_evaluation_report.json`:
+
+| Stage                      | Metric                                        |          Result           | Denominator                                                      |
+| :------------------------- | :-------------------------------------------- | :-----------------------: | :--------------------------------------------------------------- |
+| EasyOCR + Quality Gate     | OCR Completed / Quality-Gate Rejected         | 37/50 / **26.0% (13/50)** | `all N=50`                                                       |
+| OCR + FTS5 Retrieval       | Top-1 Ingredient Recall (all `N`)             |     **62.0% (31/50)**     | `31 / 50` (`83.8%` on `37` OCR-completed)                        |
+| OCR + FTS5 Retrieval       | Top-3 Ingredient Recall (all `N`)             |     **64.0% (32/50)**     | `32 / 50`                                                        |
+| Exact Gate (`IDENTIFIED`)  | Exact-Product Precision (audited labels)      |    **100.0% (14/14)**     | `14 exact / 14 visually audited IDENTIFIED` (`0` unaudited)      |
+| Exact Gate (`IDENTIFIED`)  | Ingredient Precision (folder ingredient)      |    **100.0% (14/14)**     | `14 correct / 14 predicted` _(Wilson 95% CI lower bound ~78.5%)_ |
+| Exact Gate (`ID + LIKELY`) | Prediction Coverage                           |     **28.0% (14/50)**     | `(14 ID + 0 LIKELY) / 50`                                        |
+| Exact Gate (`ID + LIKELY`) | Correct Identification Rate / Recall          |     **28.0% (14/50)**     | `14 correct / 50`                                                |
+| Ingredient-Only Safeguard  | Downgraded to `PARTIAL_MATCH`                 |        **1 scan**         | `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR`)  |
+| Safety                     | Abstention Rate (`PARTIAL`+`CONFLICT`+`UNKN`) |     **72.0% (36/50)**     | `(17 + 5 + 14) / 50`                                             |
+| Safety                     | False ID Rate (`Wrong ID / N`)                |      **0.0% (0/50)**      | `0 wrong / 50` (`FDR = 0/14`)                                    |
+| Latency                    | Mean CPU Wall Time per Scan                   |           8.5 s           | `sum(wall_ms) / 50` (CPU EasyOCR, uncontended)                   |
+
+_Progression:_ Pre-safeguards yielded `17` `IDENTIFIED` (`15` right, `2` wrong) + `1` wrong `LIKELY_MATCH`. Adding general ingredient-grounding, stopword, and conflict safeguards (`433a477`) yielded `15/15` ingredient-level `IDENTIFIED` (`0` false IDs). Requiring full exact-product evidence (active ingredient(s), strength, base dosage form, and applicable modified-release profile) then moved `omeprazole_20mg_capsule/pkg_027.jpg` (missing strength & `DR` in OCR text) to `PARTIAL_MATCH` (`match_level="INGREDIENT_ONLY"`), producing `14/14` verified exact-product identifications.
+
+### 3. Storage-Risk Classifier (`ml/artifacts/storage_risk/model.joblib`)
+
+- **Algorithm**: `GradientBoostingClassifier` (scikit-learn `1.9.0`, SHA-256 prefix `483e8fef75872cf4`)
+- **Dataset**: `6,000` simulated rows (`4,199` train / `901` val / `900` test; `LOW: 2,646`, `MODERATE: 1,741`, `HIGH: 1,613`)
+- **Top Feature**: `excursion_severity_index` (`85.19%` importance); `has_humidity_requirement` and `humidity_deviation` are constant zero in the simulation dataset.
+- **Held-out Simulated Test**: **99.56% accuracy (896/900)**, **Macro F1 0.9958**.
+- **Caveat**: Labels are generated by deterministic Python threshold rules in `ml/data/generate_storage_risk_dataset.py` — **not** Arrhenius chemical kinetics experiments or clinical stability studies.
 
 ---
 
-## 🚀 Getting Started
-
-### Prerequisites
-- Python 3.11+
-- Node.js 20+ and npm
-
-### Local Development Setup
+## Local Setup
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/KrishMistry18/MediShelf_AI.git
-cd MediShelf_AI
+git clone https://github.com/KrishMistry18/MediShelfAI.git
+cd MediShelfAI
 
-# 2. Set up Python virtual environment & install dependencies
+# 2. Create Python venv & install dependencies
 python -m venv .venv
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-# source .venv/bin/activate
-
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
 pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r backend/requirements.txt
 
-# 3. Install frontend dependencies
-npm install
+# One-time EasyOCR weights (~100 MB; runtime disables auto-download)
+python -c "import easyocr; easyocr.Reader(['en'], gpu=False, download_enabled=True)"
 
-# 4. Start both API backend and web UI concurrently
+# 3. Install frontend dependencies & start both services
+npm install
 npm start
 ```
 
-- Web UI: `http://localhost:8080` (or `3000`)
+- Web UI: `http://localhost:8080` (or Vite printed port)
 - Backend API Docs: `http://127.0.0.1:8000/docs`
-- Health Endpoint: `http://127.0.0.1:8000/api/health`
+- Health Check: `http://127.0.0.1:8000/api/health`
 
 ---
 
-## 🐳 Staging & Containerized Deployment
-
-### Option A: Docker Compose (Recommended for Staging Demo)
-
-Run the full stack in isolated, production-like containers:
+## Verification & Quality Gate
 
 ```bash
-docker compose up --build -d
-```
-
-- Frontend: `http://localhost:8080`
-- Backend API: `http://localhost:8000/api/health`
-
-### Option B: Cloud Staging (Render Blueprint)
-
-Deploy using the committed [`render.yaml`](render.yaml):
-1. Connect your repository to [Render](https://render.com).
-2. Create a new **Blueprint Instance**.
-3. Render automatically provisions the Dockerized FastAPI service and Node.js frontend service.
-
-For detailed configuration options, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
----
-
-## 🧪 Verification & Quality Gate
-
-Every release passes a strict automated quality gate:
-
-```bash
-# 1. Backend automated test suite (92/92 tests)
-pytest -v tests/backend
-
-# 2. TypeScript compilation check (0 errors)
-npm run typecheck
-
-# 3. Production bundle build (Vite + Nitro)
-npm run build
-
-# 4. Independent model verification
-python tools/verify_models.py
-
-# 5. Live end-to-end API smoke test
-python tools/smoke_api.py
+python -m pytest tests/backend -q     # Backend test suite
+python tools/verify_models.py         # Checkpoint verification gate (fails on drift)
+npm run typecheck                     # TypeScript strict check
+npm run lint                          # ESLint + Prettier
+npm run build                         # Production Nitro/Vite build
+python tools/smoke_api.py             # Live API smoke test (backend running)
 ```
 
 ---
 
-## 📚 Documentation Reference
+## Documentation
 
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Architectural design, data flow boundaries, and schema contracts.
-- **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** — Staging deployment runbook, environment variables, and Docker setup.
-- **[docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md)** — Step-by-step 5-minute presentation script for evaluators and vivas.
-- **[docs/MODEL_LIMITATIONS.md](docs/MODEL_LIMITATIONS.md)** — Deep dive into model architectures, biases, and clinical boundaries.
-- **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** — Developer onboarding, virtual environment conventions, and testing workflows.
+- [ENGINEERING_AUDIT_REPORT.md](ENGINEERING_AUDIT_REPORT.md) — Independent audit findings, root causes, fixes, benchmarks, and acceptance criteria.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture, API contracts, and integrity guard.
+- [docs/MODEL_LIMITATIONS.md](docs/MODEL_LIMITATIONS.md) — Model architectures, failure modes, and scientific caveats.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Docker Compose & Render deployment guide.
+- [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) — 5-minute viva walkthrough grounded in verified behavior.
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — Developer onboarding and repository layout.
+- [data/README.md](data/README.md) · [ml/datasets/README.md](ml/datasets/README.md) · [ml/data/README.md](ml/data/README.md) — Dataset provenance and caveats.
 
 ---
 
-## ⚖️ License & Ethical Use
+## License
 
-Distributed under the MIT License. Designed strictly for educational and engineering research. MediShelf AI does not provide medical advice or drug dispensation guidance.
+MIT License. Intended strictly for educational and engineering research.

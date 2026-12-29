@@ -220,6 +220,7 @@ export type ScanResponse = {
     active_ingredients: boolean;
     strength: boolean;
     dosage_form: boolean;
+    release_profile?: boolean;
     database_match: boolean;
     visual_classifier: boolean;
   } | null;
@@ -227,6 +228,8 @@ export type ScanResponse = {
   visual_model_score?: number | null;
   retrieval_match_score?: number | null;
   identification_status?: string | null;
+  match_level?: "EXACT_PRODUCT" | "INGREDIENT_ONLY" | "CONFLICTING" | "INSUFFICIENT" | null;
+  missing_exact_fields?: string[];
 };
 
 export type RiskLevel = "LOW" | "MODERATE" | "HIGH";
@@ -301,13 +304,24 @@ export type StorageRiskMetadata = {
 };
 
 export type VisionTestMetrics = {
+  integrity_status?: "unverified" | "stale" | "consistent_saved_artifacts";
+  integrity_issues?: string[];
   evaluation_dataset?: string;
+  checkpoint_sha256?: string;
   sample_count?: number;
   top1_accuracy?: number;
+  top1_hits?: number;
   top3_accuracy?: number;
+  top3_hits?: number;
   macro_precision?: number;
   macro_recall?: number;
   macro_f1?: number;
+  weighted_precision?: number;
+  weighted_recall?: number;
+  weighted_f1?: number;
+  mean_confidence?: number;
+  below_threshold?: number;
+  mean_latency_ms?: number;
   multimodal_fusion_accuracy?: number;
   storage_risk_accuracy?: number;
   per_class?: Record<
@@ -316,6 +330,83 @@ export type VisionTestMetrics = {
   >;
   confusion_matrix?: number[][];
   class_names?: string[];
+};
+
+export type MultimodalEvaluationReport = {
+  generated_at?: string;
+  evaluation_role?: string;
+  reproducible_command?: string;
+  protocol_disclosure?: string;
+  endpoint?: string;
+  dataset_split?: string;
+  sample_count?: number;
+  checkpoint?: { path?: string; sha256?: string; size_bytes?: number };
+  ground_truth_matching_policy?: string;
+  vision_only?: {
+    top1_accuracy?: number;
+    top1_hits?: number;
+    top3_accuracy?: number;
+    top3_hits?: number;
+    macro_precision?: number;
+    macro_recall?: number;
+    macro_f1?: number;
+    below_threshold_count?: number;
+  };
+  ocr_retrieval_ingredient_level?: {
+    ocr_completed_count?: number;
+    quality_gate_rejected_count?: number;
+    quality_gate_rejection_rate?: number | null;
+    ocr_unavailable_count?: number;
+    text_detected_count?: number;
+    top1_ingredient_hits?: number;
+    top1_ingredient_recall?: number | null;
+    top1_ingredient_recall_on_ocr_completed?: number | null;
+    top3_ingredient_hits?: number;
+    top3_ingredient_recall?: number | null;
+  };
+  end_to_end_fusion_api_scan?: {
+    status_distribution?: Record<string, number>;
+    match_level_distribution?: Record<string, number>;
+    identified_count?: number;
+    identified_with_divergent_cv_fusion?: number;
+    identified_correct_ingredient?: number;
+    identified_wrong_ingredient?: number;
+    identified_prediction_coverage?: number | null;
+    identified_precision_ingredient?: number | null;
+    identified_exact_audited_count?: number;
+    identified_exact_correct_physical?: number;
+    identified_exact_wrong_physical?: number;
+    identified_exact_unaudited_count?: number;
+    identified_precision_exact_product_audited?: number | null;
+    identified_recall_over_total?: number | null;
+    identified_false_id_rate_over_total?: number | null;
+    identified_false_discovery_rate?: number | null;
+    likely_match_count?: number;
+    likely_match_correct_ingredient?: number;
+    likely_match_wrong_ingredient?: number;
+    prediction_coverage_id_plus_likely?: number | null;
+    precision_id_plus_likely?: number | null;
+    correct_identification_rate_id_plus_likely?: number | null;
+    false_id_rate_id_plus_likely_over_total?: number | null;
+    partial_match_count?: number;
+    partial_match_correct_ingredient?: number;
+    partial_match_ingredient_only_count?: number;
+    conflicting_evidence_count?: number;
+    unknown_count?: number;
+    abstention_count?: number;
+    abstention_rate?: number | null;
+    quality_gate_rejected_count?: number;
+    quality_gate_rejection_rate?: number | null;
+    abstained_or_partial_or_conflict_count?: number;
+    identified_plus_likely_correct_ingredient?: number;
+    identified_plus_likely_rate?: number | null;
+    mean_wall_latency_ms?: number;
+  };
+  physical_label_audit_summary?: {
+    audited_image_count?: number;
+    folder_label_accurate_count?: number;
+    folder_label_inaccurate_count?: number;
+  };
 };
 
 export type ModelsOverview = {
@@ -376,6 +467,7 @@ export type ModelsOverview = {
     >;
   };
   independent_verification?: Record<string, unknown> | null;
+  multimodal_evaluation?: MultimodalEvaluationReport | null;
   limitations: string[];
   disclaimer: string;
 };

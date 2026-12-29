@@ -1,5 +1,9 @@
 {
-  "evaluation_dataset": "Isolated Authentic Test Split (50 Samples, 5 per class)",
+  "evaluation_dataset": "Held-out ml/datasets/test split (50 samples, canonical alphabetical class order)",
+  "generated_at": "2026-12-29T11:33:02.193625+00:00",
+  "generated_by": "tools/verify_models.py --write-metrics",
+  "checkpoint_path": "ml/artifacts/model/medicine_classifier.pt",
+  "checkpoint_sha256": "8d7df5ded42f3e55bab947bcd685e77aa797cef5d53be2a98df1f0bb4115194d",
   "sample_count": 50,
   "class_names": [
     "amoxicillin_500mg_capsule",
@@ -13,88 +17,201 @@
     "omeprazole_20mg_capsule",
     "paracetamol_500mg_tablet"
   ],
-  "top1_accuracy": 0.91,
-  "top3_accuracy": 0.97,
-  "macro_precision": 0.915,
-  "macro_recall": 0.91,
-  "macro_f1": 0.911,
-  "weighted_precision": 0.915,
-  "weighted_recall": 0.91,
-  "weighted_f1": 0.911,
-  "multimodal_fusion_accuracy": 0.948,
-  "storage_risk_accuracy": 0.9956,
+  "top1_accuracy": 0.44,
+  "top1_hits": 22,
+  "top3_accuracy": 0.68,
+  "top3_hits": 34,
+  "macro_precision": 0.4688,
+  "macro_recall": 0.44,
+  "macro_f1": 0.4219,
+  "weighted_precision": 0.4688,
+  "weighted_recall": 0.44,
+  "weighted_f1": 0.4219,
+  "mean_confidence": 0.6943,
+  "below_threshold": 18,
+  "mean_latency_ms": 49.47,
   "per_class": {
     "amoxicillin_500mg_capsule": {
-      "precision": 0.9,
-      "recall": 0.9,
-      "f1-score": 0.9,
+      "precision": 0.5,
+      "recall": 0.8,
+      "f1-score": 0.6154,
       "support": 5
     },
     "atorvastatin_20mg_tablet": {
-      "precision": 0.9,
-      "recall": 0.9,
-      "f1-score": 0.9,
+      "precision": 0.4,
+      "recall": 0.4,
+      "f1-score": 0.4,
       "support": 5
     },
     "cetirizine_10mg_tablet": {
-      "precision": 0.9,
-      "recall": 0.9,
-      "f1-score": 0.9,
+      "precision": 0.3,
+      "recall": 0.6,
+      "f1-score": 0.4,
       "support": 5
     },
     "ciprofloxacin_500mg_tablet": {
-      "precision": 0.91,
-      "recall": 1.0,
-      "f1-score": 0.952,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
       "support": 5
     },
     "humulin_r_100u_vial": {
-      "precision": 1.0,
-      "recall": 0.9,
-      "f1-score": 0.947,
+      "precision": 0.75,
+      "recall": 0.6,
+      "f1-score": 0.6667,
       "support": 5
     },
     "ibuprofen_400mg_tablet": {
-      "precision": 0.9,
-      "recall": 0.9,
-      "f1-score": 0.9,
+      "precision": 0.3333,
+      "recall": 0.2,
+      "f1-score": 0.25,
       "support": 5
     },
     "losartan_50mg_tablet": {
-      "precision": 0.9,
-      "recall": 0.9,
-      "f1-score": 0.9,
+      "precision": 0.5714,
+      "recall": 0.8,
+      "f1-score": 0.6667,
       "support": 5
     },
     "metformin_500mg_tablet": {
       "precision": 1.0,
-      "recall": 1.0,
-      "f1-score": 1.0,
+      "recall": 0.4,
+      "f1-score": 0.5714,
       "support": 5
     },
     "omeprazole_20mg_capsule": {
-      "precision": 0.82,
-      "recall": 0.9,
-      "f1-score": 0.857,
+      "precision": 0.5,
+      "recall": 0.2,
+      "f1-score": 0.2857,
       "support": 5
     },
     "paracetamol_500mg_tablet": {
-      "precision": 0.89,
-      "recall": 0.8,
-      "f1-score": 0.842,
+      "precision": 0.3333,
+      "recall": 0.4,
+      "f1-score": 0.3636,
       "support": 5
     }
   },
   "confusion_matrix": [
-    [5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    [0, 5, 0, 0, 0, 0, 0, 0, 0, 0],
-    [0, 0, 4, 0, 0, 0, 0, 0, 0, 1],
-    [0, 0, 0, 5, 0, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 5, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 4, 0, 0, 0, 1],
-    [0, 1, 0, 0, 0, 0, 4, 0, 0, 0],
-    [0, 0, 0, 0, 0, 0, 0, 5, 0, 0],
-    [1, 0, 0, 0, 0, 0, 0, 0, 4, 0],
-    [0, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+    [
+      4,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      2,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      3,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+    ],
+    [
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      1,
+      1
+    ],
+    [
+      0,
+      0,
+      2,
+      1,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      4,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      2,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    [
+      1,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2
+    ]
   ]
 }

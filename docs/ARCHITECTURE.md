@@ -1,30 +1,38 @@
 # MediShelf AI — Architectural Design Document
 
-This document describes the high-level system architecture, component interaction boundaries, and data contracts for **MediShelf AI**.
+This document describes the system architecture, component boundaries, and data contracts for **MediShelf AI**.
 
 ---
 
 ## 1. System Decomposition
 
-MediShelf AI is built on a modular, decoupled architecture consisting of four core functional layers:
+MediShelf AI separates the presentation layer, FastAPI gateway, curated/open-world medicine catalogues, multimodal recognition pipeline, and dual-track storage assessment:
 
 ```mermaid
 graph TD
-    Client["Client (Desktop / Mobile Browser)"] -->|HTTP / JSON| API["FastAPI Application Gateway"]
-    API --> Health["Health & Diagnostic Service"]
-    API --> Meds["Medicine Catalog & Search Service"]
-    API --> DB[("SQLAlchemy Database (SQLite / PostgreSQL)")]
-    API --> CV["Computer Vision Pipeline (PyTorch)"]
-    API --> OCR["OCR Extraction Pipeline"]
-    API --> ML["ML Storage Risk Engine (scikit-learn)"]
-    API --> Rules["Deterministic Rules Engine"]
+    Client["Client (Desktop / Mobile Browser)"] -->|HTTP / JSON| API["FastAPI Gateway (:8000)"]
 
-    Meds --> DB
-    CV --> Meds
-    OCR --> Rules
-    ML --> Explain["Explainability Aggregator"]
-    Rules --> Explain
-    Explain --> Final["Combined Assessment Output"]
+    API --> Health["/api/health"]
+    API --> Meds["/api/medicines"]
+    API --> Scan["/api/scan & /api/ocr"]
+    API --> Risk["/api/storage-risk"]
+    API --> Models["/api/models"]
+
+    Meds --> AppDB[("medishelf.db<br/>(25 Curated Monographs)")]
+    Meds --> KB[("data/medicines/medicine_knowledge.db<br/>(27,326 Records, SQLite FTS5)")]
+
+    Scan --> Quality["Image Quality Gate"]
+    Scan --> CV["MobileNetV3-Small<br/>(10-Class Closed-Set)"]
+    Scan --> OCR["EasyOCR 1.7.2 + Regex Parser"]
+    OCR --> KB
+    CV --> Fusion["Evidence Fusion & Arbitration"]
+    OCR --> Fusion
+
+    Risk --> Rules["Deterministic Monograph Rules"]
+    Risk --> ML["GradientBoostingClassifier<br/>(15 Features, Rule-Trained)"]
+
+    Models --> Integrity["Artifact Integrity Guard<br/>(SHA-256 + Matrix Checks)"]
+    Integrity --> Artifacts["ml/artifacts/**"]
 ```
 
 ---
@@ -34,115 +42,72 @@ graph TD
 ### 2.1 Frontend Client (`src/`)
 
 - Built with **TanStack Start, React 19, TypeScript, Vite 8, and Tailwind CSS v4**.
-- File-based routing under `src/routes/`; the app shell lives in `src/components/AppShell.tsx`.
-- `src/lib/api.ts` is the single typed transport layer. It targets an absolute
-  `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`) rather than a Vite dev proxy, because
-  the hosted sandbox strips `server.proxy` from the Vite config — a proxy would work locally
-  and fail in preview.
-- `src/lib/queries.ts` holds the shared react-query hooks. Every query uses `retry: false`:
-  the dominant failure is "the Python API is not running", and retrying only delays the
-  message that says so.
-- **No page hardcodes a metric.** Catalog counts, class counts, accuracy figures, and model
-  metadata are all fetched. `src/lib/activity.ts` keeps scan and assessment results in
-  `sessionStorage` so the Overview and Alerts pages show real session history or an honest
-  empty state instead of sample data.
-- Deterministic compliance and ML risk are rendered as separate, differently badged panels,
-  and the UI states outright when they disagree.
+- File-based routes under `src/routes/`; shared shell in `src/components/AppShell.tsx`.
+- `src/lib/api.ts` is the typed transport layer targeting `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`). Vite embeds `VITE_*` variables at build time.
+- `src/lib/queries.ts` configures TanStack Query with `retry: false` so offline-backend states surface immediately instead of stalling.
+- **UI metric separation**:
+  - Aggregate ML/AI benchmark numbers appear only on `/models` (`Model Insights`).
+  - Missing, stale, or inconsistent vision artifacts are withheld explicitly (`—`) rather than filled with hardcoded fallback percentages.
+  - `src/lib/activity.ts` stores scan and excursion history in browser `sessionStorage` only (ephemeral per tab; not a cloud audit log).
+- Storage assessment (`/assessment`) renders deterministic monograph compliance and simulation-trained ML risk in separate cards and displays `Insufficient Data` when a medicine lacks quantitative temperature bounds.
 
 ### 2.2 Backend Gateway (`backend/app/`)
 
-- Built with **FastAPI** providing high-performance, asynchronous REST API endpoints.
-- Uses **SQLAlchemy 2.0** with dialect abstraction (SQLite for development, PostgreSQL in production).
-- Automatically executes idempotent dataset seeding on initial startup.
-- Implements strict Pydantic v2 schemas for all request payloads and response envelopes.
+- **FastAPI** with **Pydantic v2** schemas and **SQLAlchemy 2.0**.
+- Routers are mounted under both `/api` and `/api/v1` for client compatibility.
+- On startup, `lifespan` initializes schema tables, seeds the 25 curated monographs if empty, and pre-warms inference singletons in a daemon thread.
+- CORS allows configured `CORS_ORIGINS` / `ALLOWED_ORIGINS`; arbitrary `localhost` regex matching is restricted to development/test environments.
 
-### 2.3 Medicine Database Schema (`backend/app/models/medicine.py`)
+### 2.3 Data Stores
 
-```text
-Table: medicines
-  id: Integer (Primary Key, Autoincrement)
-  medicine_id: String(32) [UNIQUE, INDEXED]
-  medicine_name: String(255) [INDEXED]
-  generic_name: String(255)
-  brand_name: String(255) [Nullable]
-  strength: String(100)
-  dosage_form: String(100)
-  category: String(100) [INDEXED]
-  manufacturer: String(255) [Nullable]
-  storage_min_temperature: Float
-  storage_max_temperature: Float
-  storage_min_humidity: Float [Nullable]
-  storage_max_humidity: Float [Nullable]
-  expiry_warning_days: Integer (default=60)
-  image_class: String(100) [UNIQUE, INDEXED]
-  source: String(255)
-  source_url: String(1024)
-  created_at: DateTime(timezone=True)
-  updated_at: DateTime(timezone=True)
-```
+1. **Application DB (`medishelf.db`)** — SQLAlchemy `medicines` table (`backend/app/models/medicine.py`), seeded idempotently from `data/medicines/medicines.csv` with **25 curated monographs** carrying documented temperature limits.
+2. **Master Knowledge Base (`data/medicines/medicine_knowledge.db`)** — Read-only SQLite database containing:
+   - `medicines_master`: **27,326** records (`25` curated monographs + `17,610` RxNorm `SCD` + `9,691` RxNorm `SBD` concepts).
+   - `medicines_fts`: SQLite FTS5 virtual table (`27,326` rows).
+   - `ingredient_index`: inverted ingredient lookup (`40,417` rows).
+   - Pure RxNorm records retain `NULL` storage limits; the backend never fabricates default temperature ranges.
 
-### 2.4 API Endpoints (Medicines & Core)
+### 2.4 Core API Endpoints
 
-- `GET /api/medicines` — Paginated list with `page`, `page_size`, `category`, and `search` parameters.
-- `GET /api/medicines/search?q={query}` — Quick search across medicine name, generic name, brand name, and image class.
-- `GET /api/medicines/categories` — Distinct therapeutic categories with SKU counts.
-- `GET /api/medicines/{medicine_id}` — Single medicine detail with full storage metadata.
-- `GET /api/models` — Model transparency endpoint. Reads `ml/artifacts/**` at request time and
-  returns architecture, training provenance, hyperparameters, per-epoch history, benchmark
-  metrics, confusion matrices, feature importances, the candidate-algorithm comparison, and the
-  independent verification report from `tools/verify_models.py` when present. It also derives
-  plain-language `limitations` from the artifacts. Every router is mounted under both `/api`
-  and `/api/v1`.
+- `GET /api/health` — Service and database connectivity status.
+- `GET /api/medicines` — Paginated listing with `search` and `category` filtering across the catalogue.
+- `GET /api/medicines/search?q={query}` — Autocomplete lookup across curated and RxNorm records.
+- `GET /api/medicines/categories` — Distinct therapeutic categories with record counts.
+- `GET /api/medicines/{medicine_id}` — Single record detail with provenance metadata.
+- `POST /api/ocr` — Standalone EasyOCR text extraction and structured field parsing.
+- `POST /api/scan` — Full multimodal pipeline returning:
+  - `recognition` (10-class MobileNetV3-Small top-k softmax scores, threshold `0.60`),
+  - `ocr` (raw text, parsed fields, FTS5 candidate matches, real `ocr_status`),
+  - `fusion` (`CONFIRMED`, `PARTIAL`, `DIVERGENT`, `UNCONFIRMED`),
+  - `product_status` / `identification_status` (`IDENTIFIED`, `LIKELY_MATCH`, `PARTIAL_MATCH`, `CONFLICTING_EVIDENCE`, `UNKNOWN`),
+  - `provenance` and `storage_requirements` (only when documented).
+- `POST /api/storage-risk/predict` — Returns `deterministic_compliance` (`COMPLIANT`, `OUTSIDE_DOCUMENTED_RANGE`, `INSUFFICIENT_DATA`) separately from `ml_risk` (`LOW`, `MODERATE`, `HIGH` or `is_available: false`).
+- `GET /api/storage-risk/metadata` — Active storage-risk model feature schema and disclaimer.
+- `GET /api/models` — Artifact-backed transparency overview including `independent_verification`, `multimodal_evaluation`, dynamically derived `limitations`, and `disclaimer`.
+- `GET /api/models/vision/metrics`, `GET /api/models/multimodal/metrics`, `GET /api/models/storage-risk/metrics`, `GET /api/models/datasets`, `GET /api/models/status`, `GET /api/models/health`.
 
-Serving these figures from the artifacts rather than from constants in the UI means retraining
-cannot silently leave stale accuracy numbers on screen.
+### 2.5 Artifact Integrity Guard (`backend/app/api/v1/metric_integrity.py`)
 
-### 2.5 Multi-Modal Scanning & OCR Pipeline (Phase 4)
+Before exposing vision metrics, `/api/models` and `/api/models/vision/metrics` verify:
 
-- **Pre-OCR Image Quality Gate (`backend/app/ocr/preprocess.py`)**:
-  - Validates minimum dimensions (64x64).
-  - Blur detection via Laplacian variance (threshold 45.0).
-  - Exposure checks: underexposed darkness (< 38.0) and overexposed glare (> 238.0).
-  - Returns `ImageQualityAssessment` with resolution, blur score, exposure, issues, and actionable recommendations.
-  - Short-circuits when clearly degraded to avoid unnecessary CPU load.
-- **Optical Character Recognition Engine (`backend/app/ocr/extractor.py`)**:
-  - Uses genuine **EasyOCR 1.7.2** (CRAFT text detector + CRNN deep learning recognition).
-  - Thread-safe lazy singleton initialization in CPU mode (`Reader(['en'], gpu=False)`).
-  - Returns exact line text, character confidence score, and polygon bounding box coordinates.
-- **Structured Packaging Information Parser (`backend/app/ocr/parser.py`)**:
-  - **Expiry Date**: Extracts patterns (`EXP 08/2027`, `EXP: 08-2027`, `EXP 2027-08`, `EXP DATE 08/27`, `EXPIRY 08/2027`, `08/2027`, `2027/08`, `08-2027`, `08/27`).
-  - **Strict Date Normalization**: Expiry dates without an explicit day are normalized strictly to `YYYY-MM` (`2027-08`). Exact days are never fabricated. If unconfident, `expiry_date` is `null`.
-  - **Batch/Lot Number**: Identifies `LOT ABC123`, `LOT: ABC123`, `BATCH ABC123`, `BATCH NO: ABC123`, `B/N ABC123`, `BN: ABC123` with contextual keyword exclusion.
-  - **Dosage Strength**: Identifies and standardizes single, concentration, and combination strengths (`500 mg`, `20 mg`, `100 mg/5 mL`, `100 IU/mL`, `90 mcg`, `875 mg / 125 mg`).
-  - **Medicine Database Match**: Scans candidate tokens against the SQLite medicine catalog using SequenceMatcher fuzzy matching, robust to case differences and OCR noise.
-- **Explainable Multi-Modal Decision Fusion (`backend/app/ocr/fusion.py`)**:
-  - Synthesizes MobileNetV3-Small visual predictions with OCR packaging text into 4 consensus statuses:
-    - `CONFIRMED`: High CV confidence corroborating OCR active ingredient/medicine title.
-    - `PARTIAL`: Moderate CV confidence or OCR catalog match with incomplete agreement.
-    - `DIVERGENT`: High CV confidence conflicts with OCR text (e.g. Visual Paracetamol vs Packaging Ibuprofen).
-    - `UNCONFIRMED`: Insufficient evidence from both modalities.
-  - Every status produces human-readable, non-clinical explanations ("Identification evidence is consistent").
-- **Scanning API Endpoints**:
-  - `POST /api/ocr` & `POST /api/v1/ocr`: Dedicated OCR label extraction endpoint.
-  - `POST /api/scan` & `POST /api/v1/scan`: Full multi-modal scanning pipeline (Quality Gate -> CV -> OCR -> Parsing -> DB Match -> Fusion -> Storage Monograph).
-- **Degraded-mode behaviour**: the EasyOCR weights are a separate ~100 MB download, so the scan
-  endpoint treats OCR as optional infrastructure. Image quality is assessed independently of the
-  OCR call and `ocr_status` reports the real outcome:
-  - `completed` — text was read.
-  - `skipped_low_quality` — the image failed the quality gate, so OCR was deliberately not
-    attempted; reading a blurred label yields plausible but wrong characters.
-  - `unavailable` — the engine could not be loaded. CV recognition and monograph retrieval still
-    return, and the response message states that the result rests on the visual model alone.
+1. `top1_accuracy` and `top3_accuracy` are finite whole-example proportions for `sample_count`, with `top3 >= top1`.
+2. The embedded confusion matrix is square, non-negative integer counts summing to `sample_count`, with diagonal ratio matching `top1_accuracy`.
+3. Separate `confusion_matrix.json` matches the embedded matrix.
+4. `per_class` precision, recall, F1, support, and macro averages match the confusion matrix.
+5. `verification_report.json` matches `sample_count`, `top1_accuracy`, `top3_accuracy`, `macro_f1`, and (when recorded) the active checkpoint SHA-256 on disk.
+6. Unvalidated cross-pipeline keys (`multimodal_fusion_accuracy`, `storage_risk_accuracy`) are stripped from vision metrics.
 
-  Conflating the last two was a real defect: a missing engine used to surface to the user as
-  "image quality is insufficient", which points at the wrong fix.
+### 2.6 Multimodal Scanning & Degraded-Mode Behavior
 
-- **Privacy & Data Protection**:
-  - Temporary in-memory processing only; uploaded packaging photos are never persisted to disk by default.
-  - MIME type and 15MB file size enforcement.
+- Pre-OCR quality gate (`backend/app/ocr/preprocess.py`): minimum dimensions (`64×64`), Laplacian blur threshold (`45.0`), exposure checks (`< 38.0` dark, `> 238.0` glare).
+- EasyOCR runs with `download_enabled=False` in CPU mode; `ocr_status` distinguishes:
+  - `completed` — EasyOCR executed.
+  - `skipped_low_quality` — Image failed the quality gate so OCR was skipped.
+  - `unavailable` — EasyOCR weights or runtime could not be loaded; CV-only fallback is reported explicitly.
+- Uploaded image bytes are validated for MIME type and max size (`15 MB`), processed in memory, and not persisted to disk.
 
 ---
 
-## 3. Data Provenance & Ethical Separation
+## 3. Data Provenance & Non-Clinical Boundary
 
-Storage requirements originate solely from regulatory drug monographs (FDA DailyMed / USP). Computer vision identifies the package class, OCR extracts physical label typography, and the multi-modal fusion layer evaluates agreement between modalities without altering ground truth. The system never claims medical certification or replaces licensed healthcare providers.
+Storage limits come solely from documented monograph records (`data/medicines/medicines.csv`). The storage-risk classifier approximates deterministic simulation rules generated by `ml/data/generate_storage_risk_dataset.py` and is not clinically validated. MediShelf AI is an educational engineering prototype and does not replace official product labelling or pharmacist review.

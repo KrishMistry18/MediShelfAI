@@ -28,29 +28,59 @@ def normalize_strength(s: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+_INVALID_DOSAGE_FORM_PLACEHOLDERS = {
+    "",
+    "standard",
+    "unknown",
+    "unspecified",
+    "not specified",
+    "not applicable",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "varies",
+    "tbd",
+    "other",
+    "misc",
+    "miscellaneous",
+    "see label",
+    "not available",
+    "unavailable",
+    "-",
+    "--",
+}
+
+
 def normalize_dosage_form(f: Optional[str]) -> Optional[str]:
     """
     Normalizes pharmaceutical dosage forms for robust categorical comparison:
-    - 'Tablet', 'Tablets', 'tab', 'Film-coated tablet' -> 'tablet'
+    - 'Tablet', 'Tablets', 'tab', 'Film-coated tablet', 'caplet' -> 'tablet'
     - 'Capsule', 'Capsules', 'cap', 'Delayed-Release Capsule' -> 'capsule'
     - 'Oral Suspension', 'Suspension' -> 'suspension'
     - 'Subcutaneous Injection', 'Injection', 'Vial' -> 'injection'
     - 'Inhalation Aerosol', 'Inhaler' -> 'inhaler'
     - 'Nasal Spray Suspension', 'Nasal Spray' -> 'nasal spray'
-    - 'Solution', 'Syrup' -> 'solution'
-    - 'Topical', 'Cream', 'Ointment' -> 'topical'
+    - 'Solution', 'Syrup', 'Elixir' -> 'solution'
+    - 'Topical', 'Cream', 'Ointment', 'Gel', 'Lotion' -> 'topical'
+    - 'Patch', 'Suppository', 'Powder', 'Granule', 'Drops', 'Lozenge', 'Emulsion'
+    Returns None for empty, placeholder, or unrecognized/unnormalizable values.
     Does NOT equate incompatible dosage forms (e.g. 'tablet' != 'suspension').
     """
     if not f:
         return None
     form = f.lower().strip()
+    if form in _INVALID_DOSAGE_FORM_PLACEHOLDERS:
+        return None
     if "tablet" in form or re.search(r"\btabs?\b", form) or "caplet" in form:
         return "tablet"
     if "capsule" in form or re.search(r"\bcaps?\b", form):
         return "capsule"
+    if "nasal" in form and "spray" in form:
+        return "nasal spray"
     if "suspension" in form:
         return "suspension"
-    if "injection" in form or "vial" in form or "subcutaneous" in form:
+    if "injection" in form or "vial" in form or "subcutaneous" in form or "prefilled pen" in form:
         return "injection"
     if "inhal" in form or "aerosol" in form:
         return "inhaler"
@@ -58,9 +88,23 @@ def normalize_dosage_form(f: Optional[str]) -> Optional[str]:
         return "nasal spray"
     if "solution" in form or "syrup" in form or "elixir" in form:
         return "solution"
-    if "cream" in form or "ointment" in form or "gel" in form:
+    if "cream" in form or "ointment" in form or "gel" in form or "lotion" in form or "topical" in form:
         return "topical"
-    return form
+    if "suppositor" in form:
+        return "suppository"
+    if "patch" in form or "transdermal" in form:
+        return "patch"
+    if "powder" in form:
+        return "powder"
+    if "granule" in form:
+        return "granule"
+    if "drop" in form or "ophthalmic" in form or "otic" in form:
+        return "drops"
+    if "lozenge" in form or "troche" in form:
+        return "lozenge"
+    if "emulsion" in form:
+        return "emulsion"
+    return None
 
 
 def compute_cv_ocr_fusion(
@@ -70,6 +114,7 @@ def compute_cv_ocr_fusion(
     ocr_fields: StructuredFields,
     candidate_matches: List[CandidateMatch],
     matched_medicine: Optional[Medicine] = None,
+    extracted_release_type: Optional[str] = None,
 ) -> FusionAssessment:
     """
     Computes a deterministic, explainable multi-modal fusion assessment
@@ -257,32 +302,30 @@ def compute_cv_ocr_fusion(
     # Even if CV is uncertain/unseen (e.g. Amlodipine + Telmisartan not in CV classes)
     if candidate_matches and candidate_matches[0].similarity_score >= 0.80:
         top_cand = candidate_matches[0]
-        from app.ocr.retrieval import check_exact_product_match
+        from app.ocr.retrieval import evaluate_exact_product_evidence
 
-        # Extract ingredients for candidate verification
+        # Extract ingredients strictly from OCR fields — never fall back to top_cand's own
+        # ingredient list (which would be a circular self-comparison).
         ext_ings = []
         if ocr_generic:
             ext_ings.append(ocr_generic)
         elif ocr_name:
             ext_ings.append(ocr_name)
-        elif top_cand.active_ingredients:
-            ext_ings = top_cand.active_ingredients
-        is_exact, exact_reasons = check_exact_product_match(
+        exact_eval = evaluate_exact_product_evidence(
             top_cand,
             extracted_ingredients=ext_ings,
             extracted_strength=ocr_strength,
             extracted_dosage_form=ocr_df_val,
+            extracted_release_type=extracted_release_type,
+            require_ingredient_evidence=True,
+            require_full_product_evidence=True,
         )
-
-        # Check strength alignment if present
-        cand_strength_match = False
-        if ocr_strength and top_cand.strength:
-            cand_strength_match = normalize_strength(ocr_strength) == normalize_strength(top_cand.strength)
-
-        # Check dosage form alignment if present
-        cand_df_match = None
-        if ocr_df_val and top_cand.dosage_form:
-            cand_df_match = normalize_dosage_form(ocr_df_val) == normalize_dosage_form(top_cand.dosage_form)
+        is_exact = exact_eval["is_exact"]
+        exact_reasons = exact_eval["reasons"]
+        rel_check = exact_eval["field_checks"].get("release_profile")
+        cand_strength_match = bool(exact_eval["field_checks"].get("strength"))
+        df_check = exact_eval["field_checks"].get("dosage_form")
+        cand_df_match = bool(df_check) if df_check is not None else None
 
         if is_exact:
             reasons.append(
@@ -305,11 +348,24 @@ def compute_cv_ocr_fusion(
                 dosage_form_match=cand_df_match,
                 reasons=reasons,
                 score_breakdown={"text_identity": top_cand.similarity_score, "knowledge_base": 0.95, "cv_confidence": cv_confidence},
-                evidence_checklist={"label_text_detected": True, "active_ingredients_matched": True, "strength_matched": cand_strength_match, "dosage_form_matched": bool(cand_df_match), "visual_model_corroborated": cv_confidence >= cv_threshold},
+                evidence_checklist={
+                    "label_text_detected": True,
+                    "active_ingredients_matched": True,
+                    "strength_matched": cand_strength_match,
+                    "dosage_form_matched": bool(cand_df_match),
+                    "release_profile_matched": True if rel_check is None else bool(rel_check),
+                    "visual_model_corroborated": cv_confidence >= cv_threshold,
+                },
             )
         else:
+            if exact_eval["match_level"] == "INGREDIENT_ONLY":
+                label = "Ingredient-only match (exact product unverified)"
+            elif exact_eval["match_level"] == "INSUFFICIENT":
+                label = "Insufficient product evidence"
+            else:
+                label = "Partial formulation match"
             for r in exact_reasons:
-                reasons.append(f"Partial formulation match: {r}.")
+                reasons.append(f"{label}: {r}.")
             return FusionAssessment(
                 identification_status="PARTIAL",
                 agreement_score=round(float(top_cand.similarity_score * 0.70), 4),
@@ -319,7 +375,14 @@ def compute_cv_ocr_fusion(
                 dosage_form_match=cand_df_match,
                 reasons=reasons,
                 score_breakdown={"text_identity": top_cand.similarity_score, "exact_match_failed": 0.0, "cv_confidence": cv_confidence},
-                evidence_checklist={"label_text_detected": True, "active_ingredients_matched": False, "strength_matched": cand_strength_match, "dosage_form_matched": bool(cand_df_match), "visual_model_corroborated": cv_confidence >= cv_threshold},
+                evidence_checklist={
+                    "label_text_detected": True,
+                    "active_ingredients_matched": bool(exact_eval["field_checks"].get("active_ingredients")),
+                    "strength_matched": cand_strength_match,
+                    "dosage_form_matched": bool(cand_df_match),
+                    "release_profile_matched": True if rel_check is None else bool(rel_check),
+                    "visual_model_corroborated": cv_confidence >= cv_threshold,
+                },
             )
 
     # Step 6: Check for PARTIAL status

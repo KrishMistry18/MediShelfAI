@@ -187,7 +187,7 @@ function OverviewPage() {
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
                     Evaluate observed storage temperature and excursion duration against official
-                    limits and kinetic degradation risk models.
+                    limits and a separate simulation-trained ML risk estimate.
                   </p>
                 </div>
               </div>

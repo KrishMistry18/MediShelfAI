@@ -39,6 +39,24 @@ PACKAGING_BOILERPLATE = {
     "U", "USP", "BP", "EP", "IP", "RX", "ONLY", "EXP", "LOT", "BATCH", "DATE",
     "MFG", "FOR", "BY", "EACH", "CONTAINS", "KEEP", "OUT", "OF", "REACH",
     "CHILDREN", "STORE", "BELOW", "PROTECT", "FROM", "LIGHT", "MOISTURE",
+    # Therapeutic class, Drug Facts headers, and clinical indication words
+    "ANTIHISTAMINE", "ANALGESIC", "ANTIPYRETIC", "ANTIBIOTIC", "ANTIBACTERIAL",
+    "ANTIINFLAMMATORY", "DECONGESTANT", "EXPECTORANT", "SUPPRESSANT", "LAXATIVE",
+    "ALLERGY", "RELIEF", "RELIEVER", "RELIEVING", "REDUCER", "FEVER", "PAIN",
+    "COLD", "FLU", "COUGH", "SINUS", "EXTRA", "EASY", "SWALLOW",
+    "FACTS", "PURPOSE", "USES", "WARNINGS", "DIRECTIONS", "ACTIVE", "INACTIVE",
+    "INGREDIENT", "INGREDIENTS", "ORIGINAL", "PRESCRIPTION", "STRENGTH",
+    "SYMPTOMS", "TEMPORARILY", "RELIEVES", "QUESTIONS", "DISTRIBUTED",
+    "INFECTION", "INFECTIONS", "INFECTIOUS", "DOSAGE", "FREQUENCY", "DURATION", "DURATIONS",
+    "USUAL", "DOSE", "SINGLE", "EVERY", "HOURS", "DAYS", "WEEKS", "MONTHS",
+    "SKIN", "BONE", "JOINT", "STRUCTURE", "DIARRHEA", "TYPHOID", "PLAGUE",
+    "ANTHRAX", "SINUSITIS", "CYSTITIS", "PROSTATITIS", "URETHRAL", "CERVICAL",
+    "URINARY", "RESPIRATORY", "TRACT", "COMPLICATED", "UNCOMPLICATED",
+    "ACUTE", "CHRONIC", "EXPOSURE", "POST", "STING", "MEDICATED", "DRUG", "DRUGS",
+    # Common English stopwords so multi-word phrases never match on connectors like "AND"
+    "AND", "THE", "WITH", "THAT", "THIS", "ARE", "WAS", "INTO", "OVER", "UNDER",
+    "THAN", "THEN", "WHEN", "WHERE", "WHO", "MAY", "CAN", "WILL", "ALL", "ANY",
+    "PER", "MORE", "LESS", "SUCH", "LIKE", "OTHER", "YOUR", "HAVE", "ALSO", "NOT",
 }
 
 # RxNorm Terminology Normalization & Brand/Generic Cross-Walks (Section 6 & 21)
@@ -225,6 +243,15 @@ class KnowledgeBaseRetriever:
                     final_score += 0.04
                     cand["manufacturer_match"] = True
 
+            # Multi-ingredient completeness penalty applied consistently to FTS5 candidates too
+            if extracted_ingredients and len(extracted_ingredients) > 1:
+                ext_norm_set = set(parse_ingredient_tokens(extracted_ingredients))
+                cand_norm_set = set(parse_ingredient_tokens(cand.get("active_ingredients", [])))
+                if ext_norm_set and cand_norm_set:
+                    missing_ext = ext_norm_set - cand_norm_set
+                    if missing_ext:
+                        final_score -= 0.20 * len(missing_ext)
+
             cand["retrieval_score"] = round(max(0.10, min(final_score, 0.99)), 4)
 
         ranked.sort(key=lambda x: x.get("retrieval_score", 0.0), reverse=True)
@@ -321,18 +348,30 @@ class KnowledgeBaseRetriever:
                 base_score = 0.88 if not is_variant else 0.82
 
                 # Verify token similarity with title, generic, or brand at word level
+                # using ONLY identity-bearing query words (never boilerplate substrings like "DRUG").
                 def _word_sim(target_text: Optional[str]) -> float:
                     if not target_text:
                         return 0.0
-                    target_words = re.findall(r"[A-Za-z0-9]+", target_text.upper())
+                    target_words = [
+                        w for w in re.findall(r"[A-Za-z0-9]+", target_text.upper())
+                        if w not in PACKAGING_BOILERPLATE and not w.isdigit()
+                    ]
                     if not target_words:
                         return 0.0
-                    tok_u = sanitized.upper()
-                    if tok_u in target_words:
+                    query_u = " ".join(w.upper() for w in words)
+                    if query_u in target_words:
                         return 1.0
-                    if len(tok_u) >= 4 and any(tok_u in tw or tw in tok_u for tw in target_words if len(tw) >= 4):
-                        return 0.95
-                    return max(difflib.SequenceMatcher(None, tok_u, tw).ratio() for tw in target_words)
+                    if len(words) == 1:
+                        tok_u = words[0].upper()
+                        if len(tok_u) >= 4 and any(tok_u in tw or tw in tok_u for tw in target_words if len(tw) >= 4):
+                            return 0.95
+                        return max(difflib.SequenceMatcher(None, tok_u, tw).ratio() for tw in target_words)
+                    # Multi-word query: require strong per-word coverage rather than matching 1 word.
+                    best_per_word = [
+                        max(difflib.SequenceMatcher(None, qw.upper(), tw).ratio() for tw in target_words)
+                        for qw in words
+                    ]
+                    return sum(best_per_word) / len(best_per_word)
 
                 sim_name = _word_sim(rec["medicine_name"])
                 sim_gen = _word_sim(rec["generic_name"])
@@ -480,26 +519,120 @@ def parse_ingredient_tokens(val: Any) -> List[str]:
     return cleaned
 
 
-def check_exact_product_match(
+def extract_candidate_release_type(candidate_text: str) -> Optional[str]:
+    """Extracts a canonical modified-release tag (DR, ER, SR, CR) from a catalog product title/form."""
+    if not candidate_text:
+        return None
+    text = f" {candidate_text} "
+    if re.search(r"\b(?:delayed[- ]release|dr(?!\.\s*[A-Za-z]))\b", text, re.IGNORECASE):
+        return "DR"
+    if re.search(r"\b(?:extended[- ]release|er|xr|xl)\b", text, re.IGNORECASE):
+        return "ER"
+    if re.search(r"\b(?:sustained[- ]release|sr)\b", text, re.IGNORECASE):
+        return "SR"
+    if re.search(r"\b(?:controlled[- ]release|cr)\b", text, re.IGNORECASE):
+        return "CR"
+    return None
+
+
+INVALID_ATTRIBUTE_PLACEHOLDERS = {
+    "",
+    "standard",
+    "unknown",
+    "unspecified",
+    "not specified",
+    "not applicable",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "varies",
+    "tbd",
+    "other",
+    "misc",
+    "miscellaneous",
+    "see label",
+    "not available",
+    "unavailable",
+    "-",
+    "--",
+}
+
+_VALID_STRENGTH_UNIT_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|µg|ug|g|kg|ml|l|iu|u|unt|units?|%|meq|mmol)\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_validated_strength(raw: Optional[str]) -> Optional[str]:
+    """
+    Normalizes a pharmaceutical strength string and verifies it contains a concrete
+    numeric quantity with a recognized dosage unit. Returns None for missing, empty,
+    placeholder ('Standard', 'unknown', 'N/A', etc.), or unnormalizable strings.
+    """
+    from ml.data_ingestion.normalize_products import normalize_strength_str
+
+    if not raw:
+        return None
+    stripped = str(raw).strip()
+    if stripped.lower() in INVALID_ATTRIBUTE_PLACEHOLDERS:
+        return None
+    norm = normalize_strength_str(stripped).lower()
+    if not norm or norm in INVALID_ATTRIBUTE_PLACEHOLDERS:
+        return None
+    if not _VALID_STRENGTH_UNIT_RE.search(norm):
+        return None
+    return norm
+
+
+def evaluate_exact_product_evidence(
     candidate: Any,
     extracted_ingredients: Optional[List[str]],
     extracted_strength: Optional[str],
     extracted_dosage_form: Optional[str],
     extracted_release_type: Optional[str] = None,
-) -> Tuple[bool, List[str]]:
+    require_ingredient_evidence: bool = False,
+    require_full_product_evidence: bool = False,
+) -> Dict[str, Any]:
     """
-    Deterministic gate that evaluates whether a candidate record satisfies the strict
-    exact-match requirements for IDENTIFIED status.
+    Deterministic evidence gate distinguishing exact-product verification from
+    ingredient-only, conflicting, or insufficient catalog/packaging evidence.
 
-    Checks:
-    1. Active Ingredient Completeness: candidate must contain all extracted ingredients and NO extra unmentioned ingredients.
-    2. Strength Equivalence: normalized candidate strength must match extracted packaging strength.
-    3. Dosage Form Compatibility: candidate dosage form must match extracted packaging dosage form.
-    4. Release Profile Compatibility: sustained release (SR/ER/CR/DR) must not be confirmed as immediate release.
+    Evaluates four packaging attributes:
+    1. Active Ingredient Completeness (exact ingredient set match; no missing/extra).
+    2. Strength Equivalence (catalog strength must be present and valid/normalizable,
+       and packaging strength must match it when require_full_product_evidence=True).
+       Missing, placeholder ('Standard', 'unknown', 'N/A'), or unnormalizable catalog
+       strength is treated as INSUFFICIENT evidence — never silently skipped.
+    3. Base Dosage Form Compatibility (catalog dosage form must normalize to a known
+       pharmaceutical form, and packaging dosage form must match it when
+       require_full_product_evidence=True). Missing, placeholder, or unrecognized
+       catalog dosage form is treated as INSUFFICIENT evidence — never silently skipped.
+    4. Applicable Release Profile (DR/ER/SR/CR vs IR). When neither catalog nor
+       packaging specifies a modified-release modifier, release_profile is recorded
+       as genuinely inapplicable ('not_applicable', field_checks['release_profile']=None).
+       Modified-release candidates require packaging corroboration when
+       require_full_product_evidence=True, and any explicit packaging modifier must match.
+
+    Returns a dict with:
+      - is_exact: bool
+      - match_level: 'EXACT_PRODUCT' | 'INGREDIENT_ONLY' | 'CONFLICTING' | 'INSUFFICIENT'
+      - missing_fields: list[str]
+      - inapplicable_fields: list[str]
+      - conflict_reasons: list[str]
+      - reasons: list[str]
+      - field_checks: dict[str, bool | None]
+      - field_status: dict[str, str]
+      - candidate_release_type: str | None
     """
-    from ml.data_ingestion.normalize_products import normalize_strength_str, normalize_dosage_form_str
+    from app.ocr.fusion import normalize_dosage_form
 
-    reasons: List[str] = []
+    conflict_reasons: List[str] = []
+    missing_fields: List[str] = []
+    missing_catalog_fields: List[str] = []
+    missing_reasons: List[str] = []
+    inapplicable_fields: List[str] = []
+    field_status: Dict[str, str] = {}
 
     def _cand_val(field: str, default: Any = None) -> Any:
         if isinstance(candidate, dict):
@@ -509,8 +642,8 @@ def check_exact_product_match(
         return val if val is not None else default
 
     cand_name = str(_cand_val("medicine_name", "") or "")
-    cand_str = str(_cand_val("strength", "") or "")
-    cand_df = str(_cand_val("dosage_form", "") or "")
+    cand_str = str(_cand_val("strength", "") or "").strip()
+    cand_df = str(_cand_val("dosage_form", "") or "").strip()
     cand_ings = _cand_val("active_ingredients", [])
 
     cand_tokens = parse_ingredient_tokens(cand_ings)
@@ -521,47 +654,229 @@ def check_exact_product_match(
     cand_set = set(cand_tokens)
 
     # 1. Ingredient set comparison
-    if extracted_ingredients:
-        ext_tokens = parse_ingredient_tokens(extracted_ingredients)
-        ext_set = set(ext_tokens)
+    ext_tokens = parse_ingredient_tokens(extracted_ingredients) if extracted_ingredients else []
+    ext_set = set(ext_tokens)
+    ingredient_verified = False
 
-        if ext_set and cand_set:
-            missing = ext_set - cand_set
-            extra = cand_set - ext_set
+    if ext_set:
+        if cand_set:
+            missing_ings = ext_set - cand_set
+            extra_ings = cand_set - ext_set
 
-            if missing:
-                reasons.append(f"Missing active ingredient(s) on candidate: {', '.join(sorted(list(missing)))}")
-            if extra:
-                reasons.append(f"Candidate contains unmentioned active ingredient(s): {', '.join(sorted(list(extra)))}")
-        elif ext_set and not cand_set:
-            reasons.append("Candidate active ingredients unknown or incomplete")
+            if missing_ings:
+                conflict_reasons.append(
+                    f"Missing active ingredient(s) on candidate: {', '.join(sorted(list(missing_ings)))}"
+                )
+            if extra_ings:
+                conflict_reasons.append(
+                    f"Candidate contains unmentioned active ingredient(s): {', '.join(sorted(list(extra_ings)))}"
+                )
+            if not missing_ings and not extra_ings:
+                ingredient_verified = True
+                field_status["active_ingredients"] = "verified"
+            else:
+                field_status["active_ingredients"] = "conflicting"
+        else:
+            missing_fields.append("active_ingredients")
+            missing_catalog_fields.append("active_ingredients")
+            missing_reasons.append("Catalog active ingredients are missing or incomplete")
+            field_status["active_ingredients"] = "missing_or_invalid_catalog"
+    elif require_ingredient_evidence or require_full_product_evidence:
+        missing_fields.append("active_ingredients")
+        missing_reasons.append("No active ingredient identified in packaging text to corroborate this candidate")
+        field_status["active_ingredients"] = "missing_packaging"
+    else:
+        field_status["active_ingredients"] = "not_evaluated"
 
-    # 2. Strength comparison
-    if extracted_strength and cand_str:
-        norm_ext_str = normalize_strength_str(extracted_strength).lower()
-        norm_cand_str = normalize_strength_str(cand_str).lower()
-        if norm_ext_str and norm_cand_str and norm_cand_str != "standard":
-            if norm_ext_str != norm_cand_str:
-                reasons.append(f"Strength mismatch: packaging '{extracted_strength}' vs catalog '{cand_str}'")
+    # 2. Strength comparison (never skip missing, placeholder, or unnormalizable catalog strength)
+    norm_cand_str = normalize_validated_strength(cand_str)
+    norm_ext_str = normalize_validated_strength(extracted_strength)
+    strength_verified: Optional[bool] = False
 
-    # 3. Dosage form comparison
-    if extracted_dosage_form and cand_df:
-        norm_ext_df = normalize_dosage_form_str(extracted_dosage_form).lower()
-        norm_cand_df = normalize_dosage_form_str(cand_df).lower()
-        if norm_ext_df and norm_cand_df and norm_ext_df != norm_cand_df:
-            reasons.append(f"Dosage form mismatch: packaging '{extracted_dosage_form}' vs catalog '{cand_df}'")
+    if norm_cand_str is None:
+        strength_verified = False
+        if require_full_product_evidence:
+            missing_fields.append("strength")
+            missing_catalog_fields.append("strength")
+            label = f"'{cand_str}'" if cand_str else "empty"
+            missing_reasons.append(
+                f"Catalog strength metadata is missing or unnormalizable ({label}); cannot verify exact strength"
+            )
+            field_status["strength"] = "missing_or_invalid_catalog"
+        else:
+            field_status["strength"] = "missing_or_invalid_catalog"
+    elif norm_ext_str is not None:
+        if norm_ext_str == norm_cand_str:
+            strength_verified = True
+            field_status["strength"] = "verified"
+        else:
+            strength_verified = False
+            field_status["strength"] = "conflicting"
+            conflict_reasons.append(
+                f"Strength mismatch: packaging '{extracted_strength}' vs catalog '{cand_str}'"
+            )
+    elif require_full_product_evidence:
+        strength_verified = False
+        missing_fields.append("strength")
+        if extracted_strength and str(extracted_strength).strip():
+            missing_reasons.append(
+                f"Packaging strength '{extracted_strength}' could not be normalized to verify catalog strength '{cand_str}'"
+            )
+        else:
+            missing_reasons.append(
+                f"Packaging strength not detected to verify exact product strength '{cand_str}'"
+            )
+        field_status["strength"] = "missing_packaging"
+    else:
+        field_status["strength"] = "missing_packaging"
 
-    # 4. Release profile comparison
-    if extracted_release_type:
-        cand_text = f" {cand_name} {cand_df} ".lower()
-        is_sr = bool(re.search(r"\b(extended|sustained|delayed|controlled|sr|er|xr|cr|dr)\b", cand_text, re.IGNORECASE))
-        if extracted_release_type in ["SR", "ER", "XR", "CR", "DR"] and not is_sr:
-            reasons.append(f"Release profile mismatch: packaging '{extracted_release_type}' vs immediate-release candidate")
-        elif extracted_release_type == "IR" and is_sr:
-            reasons.append("Release profile mismatch: packaging immediate-release vs extended-release candidate")
+    # 3. Base dosage form comparison (never skip missing, placeholder, or unrecognized catalog dosage form)
+    norm_cand_df = normalize_dosage_form(cand_df)
+    norm_ext_df = normalize_dosage_form(extracted_dosage_form)
+    dosage_form_verified: Optional[bool] = False
 
-    is_exact = len(reasons) == 0
-    return is_exact, reasons
+    if norm_cand_df is None:
+        dosage_form_verified = False
+        if require_full_product_evidence:
+            missing_fields.append("dosage_form")
+            missing_catalog_fields.append("dosage_form")
+            label = f"'{cand_df}'" if cand_df else "empty"
+            missing_reasons.append(
+                f"Catalog dosage form metadata is missing or unrecognized ({label}); cannot verify exact dosage form"
+            )
+            field_status["dosage_form"] = "missing_or_invalid_catalog"
+        else:
+            field_status["dosage_form"] = "missing_or_invalid_catalog"
+    elif norm_ext_df is not None:
+        if norm_ext_df == norm_cand_df:
+            dosage_form_verified = True
+            field_status["dosage_form"] = "verified"
+        else:
+            dosage_form_verified = False
+            field_status["dosage_form"] = "conflicting"
+            conflict_reasons.append(
+                f"Dosage form mismatch: packaging '{extracted_dosage_form}' vs catalog '{cand_df}'"
+            )
+    elif require_full_product_evidence:
+        dosage_form_verified = False
+        missing_fields.append("dosage_form")
+        if extracted_dosage_form and str(extracted_dosage_form).strip():
+            missing_reasons.append(
+                f"Packaging dosage form '{extracted_dosage_form}' could not be normalized to verify catalog form '{cand_df}'"
+            )
+        else:
+            missing_reasons.append(
+                f"Packaging dosage form not detected to verify exact product form '{cand_df}'"
+            )
+        field_status["dosage_form"] = "missing_packaging"
+    else:
+        field_status["dosage_form"] = "missing_packaging"
+
+    # 4. Applicable release profile comparison
+    # Genuinely inapplicable when neither catalog nor packaging specifies a modified-release profile.
+    cand_rel = extract_candidate_release_type(f"{cand_name} {cand_df}")
+    release_verified: Optional[bool] = None
+
+    if cand_rel is not None:
+        if extracted_release_type:
+            if extracted_release_type == cand_rel:
+                release_verified = True
+                field_status["release_profile"] = "verified"
+            elif extracted_release_type == "IR":
+                release_verified = False
+                field_status["release_profile"] = "conflicting"
+                conflict_reasons.append(
+                    f"Release profile mismatch: packaging immediate-release vs {cand_rel} candidate"
+                )
+            else:
+                release_verified = False
+                field_status["release_profile"] = "conflicting"
+                conflict_reasons.append(
+                    f"Release profile mismatch: packaging '{extracted_release_type}' vs catalog '{cand_rel}' formulation"
+                )
+        elif require_full_product_evidence:
+            release_verified = False
+            missing_fields.append("release_profile")
+            missing_reasons.append(
+                f"Packaging release profile not detected to verify '{cand_rel}' formulation"
+            )
+            field_status["release_profile"] = "missing_packaging"
+        else:
+            field_status["release_profile"] = "missing_packaging"
+    elif extracted_release_type:
+        if extracted_release_type in {"SR", "ER", "XR", "CR", "DR"}:
+            release_verified = False
+            field_status["release_profile"] = "conflicting"
+            conflict_reasons.append(
+                f"Release profile mismatch: packaging '{extracted_release_type}' vs immediate-release candidate"
+            )
+        elif extracted_release_type == "IR":
+            release_verified = True
+            field_status["release_profile"] = "verified"
+    else:
+        release_verified = None
+        inapplicable_fields.append("release_profile")
+        field_status["release_profile"] = "not_applicable"
+
+    all_reasons = conflict_reasons + (
+        missing_reasons if (require_full_product_evidence or require_ingredient_evidence) else []
+    )
+    if conflict_reasons:
+        match_level = "CONFLICTING"
+    elif "active_ingredients" in missing_fields or missing_catalog_fields:
+        match_level = "INSUFFICIENT"
+    elif missing_fields:
+        match_level = "INGREDIENT_ONLY"
+    else:
+        match_level = "EXACT_PRODUCT"
+
+    is_exact = (
+        len(conflict_reasons) == 0
+        and (not require_ingredient_evidence or "active_ingredients" not in missing_fields)
+        and (not require_full_product_evidence or (len(missing_fields) == 0 and len(missing_catalog_fields) == 0))
+    )
+
+    return {
+        "is_exact": is_exact,
+        "match_level": match_level,
+        "missing_fields": missing_fields,
+        "inapplicable_fields": inapplicable_fields,
+        "conflict_reasons": conflict_reasons,
+        "reasons": all_reasons,
+        "field_checks": {
+            "active_ingredients": ingredient_verified,
+            "strength": bool(strength_verified) if strength_verified is not None else None,
+            "dosage_form": bool(dosage_form_verified) if dosage_form_verified is not None else None,
+            "release_profile": release_verified,
+        },
+        "field_status": field_status,
+        "candidate_release_type": cand_rel,
+    }
+
+
+def check_exact_product_match(
+    candidate: Any,
+    extracted_ingredients: Optional[List[str]],
+    extracted_strength: Optional[str],
+    extracted_dosage_form: Optional[str],
+    extracted_release_type: Optional[str] = None,
+    require_ingredient_evidence: bool = False,
+    require_full_product_evidence: bool = False,
+) -> Tuple[bool, List[str]]:
+    """
+    Deterministic gate that evaluates whether a candidate record satisfies exact-match
+    requirements for IDENTIFIED status. Thin wrapper over evaluate_exact_product_evidence().
+    """
+    result = evaluate_exact_product_evidence(
+        candidate=candidate,
+        extracted_ingredients=extracted_ingredients,
+        extracted_strength=extracted_strength,
+        extracted_dosage_form=extracted_dosage_form,
+        extracted_release_type=extracted_release_type,
+        require_ingredient_evidence=require_ingredient_evidence,
+        require_full_product_evidence=require_full_product_evidence,
+    )
+    return result["is_exact"], result["reasons"]
 
 
 _retriever_instance: Optional[KnowledgeBaseRetriever] = None

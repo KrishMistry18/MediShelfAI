@@ -63,15 +63,18 @@ app = FastAPI(
 
 # CORS Middleware
 _origins = settings.cors_origins
-_allow_all = "*" in _origins or len(_origins) == 0
+_is_dev = settings.ENVIRONMENT.lower() in {"development", "dev", "local", "test"}
+_allow_all = "*" in _origins or (len(_origins) == 0 and _is_dev)
+if "*" in _origins and not _is_dev:
+    logger.warning("CORS allow_origins contains '*' in non-development environment '%s'.", settings.ENVIRONMENT)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if _allow_all else _origins,
-    allow_origin_regex=None if _allow_all else r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$" if (_is_dev and not _allow_all) else None,
     allow_credentials=not _allow_all,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "Accept"],
 )
 
 # Register Routers

@@ -53,7 +53,7 @@ const PRIMARY_NAV = [
   {
     to: "/assessment",
     label: "Storage Assessment",
-    description: "Kinetic rules & excursion limits",
+    description: "Monograph rules & excursion limits",
     icon: Thermometer,
   },
   {
@@ -235,7 +235,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>Multi-Source Intelligence</span>
             </div>
             <p className="text-[11px] leading-relaxed text-[#A3B8B0]">
-              MobileNetV3 packaging vision + EasyOCR label parsing + USP kinetic compliance engine.
+              MobileNetV3 packaging vision + EasyOCR label parsing + dual-track storage compliance
+              engine.
             </p>
           </div>
         </div>
@@ -310,7 +311,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="font-mono text-[10px] text-[#D1DDD7] font-medium">
               {catalogCount.isSuccess
                 ? `${Number(catalogCount.data).toLocaleString()} Records`
-                : "27,326 Records"}
+                : catalogCount.isLoading
+                  ? "Loading..."
+                  : "Unavailable"}
             </span>
           </div>
 
@@ -584,7 +587,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex flex-wrap items-center gap-2 text-center sm:text-left">
             <span className="font-head font-bold text-foreground">MediShelf AI</span>
             <span>—</span>
-            <span>Pharmaceutical Packaging Identification & Kinetic Storage Compliance</span>
+            <span>Pharmaceutical Packaging Identification &amp; Storage Compliance</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] font-mono">
