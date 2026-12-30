@@ -75,9 +75,20 @@ class ModelsOverviewResponse(BaseModel):
     multimodal_evaluation: Optional[Dict[str, Any]] = Field(
         None,
         description=(
-            "Saved end-to-end POST /api/scan evaluation report (CV + EasyOCR + retrieval + fusion) "
+            "Saved end-to-end POST /api/scan research evaluation report (PyTorch + EasyOCR 1.7.2) "
             "when ml/artifacts/multimodal_evaluation_report.json is present."
         ),
+    )
+    multimodal_evaluation_tesseract: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Saved end-to-end POST /api/scan production evaluation report (ONNX Runtime + Tesseract OCR) "
+            "when ml/artifacts/multimodal_evaluation_tesseract_report.json is present."
+        ),
+    )
+    runtime: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Active deployment runtime profile: vision_backend, ocr_engine, inference_mode, max_concurrency",
     )
     limitations: List[str] = Field(
         default_factory=list,

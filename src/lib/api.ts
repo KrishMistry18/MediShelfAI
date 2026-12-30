@@ -332,6 +332,14 @@ export type VisionTestMetrics = {
   class_names?: string[];
 };
 
+export type RuntimeProfile = {
+  vision_backend: string;
+  ocr_engine: string;
+  ocr_engine_key?: string;
+  inference_mode: string;
+  max_concurrency: number;
+};
+
 export type MultimodalEvaluationReport = {
   generated_at?: string;
   evaluation_role?: string;
@@ -340,6 +348,13 @@ export type MultimodalEvaluationReport = {
   endpoint?: string;
   dataset_split?: string;
   sample_count?: number;
+  runtime?: {
+    cv_backend?: string;
+    ocr_engine?: string;
+    environment?: string;
+    onnx_sha256?: string | null;
+    pytorch_sha256?: string | null;
+  };
   checkpoint?: { path?: string; sha256?: string; size_bytes?: number };
   ground_truth_matching_policy?: string;
   vision_only?: {
@@ -468,6 +483,8 @@ export type ModelsOverview = {
   };
   independent_verification?: Record<string, unknown> | null;
   multimodal_evaluation?: MultimodalEvaluationReport | null;
+  multimodal_evaluation_tesseract?: MultimodalEvaluationReport | null;
+  runtime?: RuntimeProfile | null;
   limitations: string[];
   disclaimer: string;
 };

@@ -9,7 +9,7 @@ synthetic inputs — never hardcoding held-out test image filenames or tuning th
 from __future__ import annotations
 
 from app.ocr.fusion import compute_cv_ocr_fusion
-from app.ocr.parser import _identity_words, extract_active_ingredients, extract_release_type
+from app.ocr.parser import _identity_words, extract_active_ingredients, extract_expiry_date, extract_release_type
 from app.ocr.retrieval import (
     KnowledgeBaseRetriever,
     check_exact_product_match,
@@ -407,3 +407,14 @@ def test_catalog_missing_active_ingredients_returns_insufficient():
     assert ev["match_level"] == "INSUFFICIENT"
     assert "active_ingredients" in ev["missing_fields"]
     assert ev["field_status"]["active_ingredients"] == "missing_or_invalid_catalog"
+
+
+def test_invalid_ocr_expiry_dates_are_rejected():
+    for bad in ("EXP 00/00", "EXP 00/2026", "EXP 13/2027", "EXP 2026-13", "EXP 00/00/0000", "EXP 31/02/2027", "00/00"):
+        norm, *_ = extract_expiry_date([OCRTextLine(text=bad, confidence=0.90)])
+        assert norm is None, f"Invalid expiry date {bad!r} must be rejected, got {norm!r}"
+
+    # Valid dates must still be extracted cleanly
+    assert extract_expiry_date([OCRTextLine(text="EXP 08/2028", confidence=0.95)])[0] == "2028-08"
+    assert extract_expiry_date([OCRTextLine(text="EXP 15/08/2027", confidence=0.95)])[0] == "2027-08-15"
+    assert extract_expiry_date([OCRTextLine(text="EXP 00/00", confidence=0.90), OCRTextLine(text="EXP 06/2027", confidence=0.90)])[0] == "2027-06"

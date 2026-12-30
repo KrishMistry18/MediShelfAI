@@ -270,6 +270,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", type=Path, default=DEFAULT_TEST_DIR, help="Path to evaluation image split directory.")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_PATH, help="Output JSON report path.")
     parser.add_argument("--limit", type=int, default=0, help="Optional max images to evaluate (0 = all).")
+    parser.add_argument("--base-url", type=str, default="", help="Optional live API base URL (e.g. https://medishelf-api.onrender.com) instead of local TestClient.")
+    parser.add_argument("--env-label", type=str, default="local", help="Environment label recorded in report metadata.")
     return parser.parse_args()
 
 
@@ -286,9 +288,33 @@ def main() -> None:
         images = images[: args.limit]
 
     class_names = sorted(CLASS_CANONICAL_INGREDIENT.keys())
-    print(f"Running regression audit via POST /api/scan on {len(images)} images from {split_dir}...", flush=True)
+    use_remote = bool(args.base_url.strip())
+    endpoint_label = (
+        f"POST {args.base_url.rstrip('/')}/api/scan (live HTTP)"
+        if use_remote
+        else "POST /api/scan (live FastAPI TestClient)"
+    )
+    print(f"Running regression audit via {endpoint_label} on {len(images)} images from {split_dir}...", flush=True)
 
-    client = TestClient(app)
+    observed_ocr_engines: Counter[str] = Counter()
+    observed_cv_backend: Optional[str] = None
+    invalid_expiry_count = 0
+
+    if use_remote:
+        import httpx
+        client = httpx.Client(base_url=args.base_url.rstrip("/"), timeout=120.0)
+        try:
+            st = client.get("/api/models/status").json()
+            observed_cv_backend = (st.get("runtime") or {}).get("vision_backend")
+        except Exception:
+            observed_cv_backend = "onnxruntime"
+    else:
+        client = TestClient(app)
+        try:
+            from ml.inference.classifier import _resolve_backend
+            observed_cv_backend = "onnxruntime" if _resolve_backend() == "onnx" else "pytorch"
+        except Exception:
+            observed_cv_backend = None
 
     records = []
     y_true, y_pred_cv = [], []
@@ -352,8 +378,13 @@ def main() -> None:
 
         ocr_status = data.get("ocr_status")
         ocr = data.get("ocr", {})
+        if ocr.get("engine") and ocr.get("engine") != "unavailable":
+            observed_ocr_engines[str(ocr["engine"])] += 1
         raw_text = (ocr.get("raw_text") or "").strip()
         fields = ocr.get("fields", {})
+        exp_val = (fields.get("expiry_date") or {}).get("value")
+        if exp_val and (exp_val.endswith("-00") or exp_val.startswith("2000-")):
+            invalid_expiry_count += 1
         cands = ocr.get("candidate_matches") or []
         if ocr_status == "completed":
             ocr_completed += 1
@@ -489,19 +520,35 @@ def main() -> None:
     except ValueError:
         split_display = str(split_dir)
 
+    onnx_path = PROJECT_ROOT / "ml" / "artifacts" / "model" / "medicine_classifier.onnx"
+    primary_ocr_engine = observed_ocr_engines.most_common(1)[0][0] if observed_ocr_engines else "unavailable"
+    cmd_str = (
+        f"python tools/evaluate_multimodal.py --base-url {args.base_url.rstrip('/')} --out {out_path.name}"
+        if use_remote
+        else "python tools/evaluate_multimodal.py"
+    )
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "evaluation_role": "regression_audit_reused_split",
-        "reproducible_command": "python tools/evaluate_multimodal.py",
+        "reproducible_command": cmd_str,
         "protocol_disclosure": (
             "REGRESSION AUDIT ONLY (NOT an independent post-development validation set). "
             "The 50-image ml/datasets/test cohort was inspected during audit diagnostics; "
             "no thresholds were tuned against it, and folder labels contain known strength "
-            "and combination-product labeling errors."
+            "and combination-product labeling errors. Never transfer benchmarks between OCR engines."
         ),
-        "endpoint": "POST /api/scan (live FastAPI TestClient)",
+        "endpoint": endpoint_label,
         "dataset_split": split_display,
         "sample_count": n,
+        "runtime": {
+            "cv_backend": observed_cv_backend,
+            "ocr_engine": primary_ocr_engine,
+            "observed_ocr_engines": dict(observed_ocr_engines),
+            "environment": args.env_label,
+            "onnx_sha256": sha256_file(onnx_path) if onnx_path.exists() else None,
+            "pytorch_sha256": sha256_file(CKPT_PATH) if CKPT_PATH.exists() else None,
+            "invalid_expiry_dates_emitted": invalid_expiry_count,
+        },
         "checkpoint": {
             "path": "ml/artifacts/model/medicine_classifier.pt",
             "sha256": sha256_file(CKPT_PATH),

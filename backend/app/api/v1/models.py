@@ -45,6 +45,35 @@ RISK_TRAINING = ARTIFACTS / "storage_risk" / "training_metadata.json"
 
 VERIFICATION_REPORT = ARTIFACTS / "verification_report.json"
 MULTIMODAL_REPORT = ARTIFACTS / "multimodal_evaluation_report.json"
+MULTIMODAL_TESSERACT_REPORT = ARTIFACTS / "multimodal_evaluation_tesseract_report.json"
+
+
+def _active_runtime_info() -> Dict[str, Any]:
+    """Reports the actual active vision backend & OCR engine without loading heavy weights."""
+    import os
+    from app.ocr.extractor import _resolve_ocr_engine
+    from ml.inference.classifier import _resolve_backend
+
+    vision_backend = _resolve_backend()
+    ocr_engine_key = _resolve_ocr_engine()
+    if ocr_engine_key == "tesseract":
+        ocr_label = "Tesseract OCR"
+        try:
+            import pytesseract
+            ver = str(pytesseract.get_tesseract_version()).splitlines()[0].strip()
+            ocr_label = f"Tesseract {ver}"
+        except Exception:
+            pass
+    else:
+        ocr_label = "EasyOCR 1.7.2"
+
+    return {
+        "vision_backend": "onnxruntime" if vision_backend == "onnx" else "pytorch",
+        "ocr_engine": ocr_label,
+        "ocr_engine_key": ocr_engine_key,
+        "inference_mode": "slim_production" if (vision_backend == "onnx" or ocr_engine_key == "tesseract") else "research_full",
+        "max_concurrency": max(1, int(os.getenv("SCAN_MAX_CONCURRENCY", "1"))),
+    }
 
 DISCLAIMER = (
     "MediShelf AI is an educational and engineering-research prototype. Both models are "
@@ -228,6 +257,8 @@ def get_models_overview() -> ModelsOverviewResponse:
         storage_risk=storage_risk,
         independent_verification=_read_json(VERIFICATION_REPORT),
         multimodal_evaluation=_read_json(MULTIMODAL_REPORT),
+        multimodal_evaluation_tesseract=_read_json(MULTIMODAL_TESSERACT_REPORT),
+        runtime=_active_runtime_info(),
         limitations=_build_limitations(vision, storage_risk),
         disclaimer=DISCLAIMER,
     )
@@ -247,6 +278,7 @@ def get_models_status() -> Dict[str, Any]:
     risk_train = _read_json(RISK_TRAINING) or {}
     return {
         "status": "healthy" if (vision_exists and risk_exists) else "degraded",
+        "runtime": _active_runtime_info(),
         "vision_model": {
             "loaded": vision_exists,
             "architecture": vision_meta.get("architecture"),
@@ -304,7 +336,7 @@ def get_vision_metrics() -> Dict[str, Any]:
 @router.get(
     "/multimodal/metrics",
     status_code=status.HTTP_200_OK,
-    summary="Saved end-to-end multimodal (CV + OCR + retrieval + fusion) evaluation report",
+    summary="Saved end-to-end multimodal (PyTorch + EasyOCR research) evaluation report",
 )
 def get_multimodal_metrics() -> Dict[str, Any]:
     report = _read_json(MULTIMODAL_REPORT)
@@ -312,6 +344,21 @@ def get_multimodal_metrics() -> Dict[str, Any]:
         return {
             "available": False,
             "message": "No end-to-end multimodal evaluation artifact found.",
+        }
+    return {"available": True, **report}
+
+
+@router.get(
+    "/multimodal/tesseract/metrics",
+    status_code=status.HTTP_200_OK,
+    summary="Saved end-to-end multimodal (ONNX Runtime + Tesseract production) evaluation report",
+)
+def get_multimodal_tesseract_metrics() -> Dict[str, Any]:
+    report = _read_json(MULTIMODAL_TESSERACT_REPORT)
+    if report is None:
+        return {
+            "available": False,
+            "message": "No Tesseract multimodal evaluation artifact found.",
         }
     return {"available": True, **report}
 

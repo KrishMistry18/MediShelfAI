@@ -26,12 +26,12 @@ EXPIRY_PATTERNS = [
     re.compile(r"(?:EXP(?:IRY)?|EXP\s*DATE|USE\s*(?:BY|BEFORE)|BEST\s*BEFORE)[\s.:/–-]*([0-9]{4})[/\-–.]([0-9]{1,2})\b", re.IGNORECASE),
     # 3: MM/YY with keyword (e.g. 08/27) - ensure not followed by another slash/dash + digits
     re.compile(r"(?:EXP(?:IRY)?|EXP\s*DATE|USE\s*(?:BY|BEFORE))[\s.:/–-]*([0-9]{1,2})[/\-–.]([0-9]{2})(?![/\-–.]\d)\b", re.IGNORECASE),
-    # 4: Standalone MM/YYYY
-    re.compile(r"\b(0[1-9]|1[0-2])[/\-–.](20[2-3][0-9])\b"),
+    # 4: Standalone MM/YYYY (never match the MM/YYYY suffix of a DD/MM/YYYY token)
+    re.compile(r"(?<![/\-–.\d])(0[1-9]|1[0-2])[/\-–.](20[2-3][0-9])\b"),
     # 5: Standalone YYYY/MM
-    re.compile(r"\b(20[2-3][0-9])[/\-–.](0[1-9]|1[0-2])\b"),
+    re.compile(r"(?<![/\-–.\d])(20[2-3][0-9])[/\-–.](0[1-9]|1[0-2])\b"),
     # 6: Standalone MM/YY (e.g. 08/27, 08-27)
-    re.compile(r"\b(0[1-9]|1[0-2])[/\-–.](2[5-9]|3[0-9])(?![/\-–.]\d)\b"),
+    re.compile(r"(?<![/\-–.\d])(0[1-9]|1[0-2])[/\-–.](2[5-9]|3[0-9])(?![/\-–.]\d)\b"),
 ]
 
 # Manufacturing date patterns
@@ -90,110 +90,144 @@ MANUFACTURER_KEYWORDS = [
 # Date Extraction & Normalization
 # ---------------------------------------------------------------------------
 
-def normalize_date(m1: str, m2: str, is_year_first: bool = False) -> str:
+def normalize_date(m1: str, m2: str, is_year_first: bool = False) -> Optional[str]:
     """
     Normalizes month/year tokens to standard YYYY-MM without inventing an exact day.
+    Returns None for invalid OCR artifacts (e.g. '00/00' -> '2000-00', month 13,
+    or implausible pharmaceutical years outside 2015..2045).
     """
     if is_year_first:
         year_str, month_str = m1, m2
     else:
         month_str, year_str = m1, m2
 
-    month = int(month_str)
-    # Ensure month is within 1..12
-    if not (1 <= month <= 12):
-        # Could be swapped (e.g. YY/MM)
-        if 1 <= int(year_str) <= 12:
-            month_str, year_str = year_str, month_str
-            month = int(month_str)
+    try:
+        month = int(month_str)
+        year_raw = int(year_str)
+    except (TypeError, ValueError):
+        return None
 
-    year = int(year_str)
-    if year < 100:
-        year += 2000  # e.g. 27 -> 2027
+    # Reject placeholder zeros before trying swap heuristics.
+    if month == 0 and year_raw == 0:
+        return None
+
+    # Ensure month is within 1..12; allow swapping only when the other token is a valid month
+    # and the original month looks like a 2-digit year.
+    if not (1 <= month <= 12):
+        if 1 <= year_raw <= 12 and len(year_str) <= 2 and 15 <= month <= 45:
+            year_raw, month = month, year_raw
+        else:
+            return None
+
+    year = year_raw + 2000 if year_raw < 100 else year_raw
+    if not (2015 <= year <= 2045):
+        return None
 
     return f"{year:04d}-{month:02d}"
 
 
+def _validate_full_date(day_str: str, month_str: str, year_str: str) -> Optional[str]:
+    """Validates a DD/MM/YYYY or MM/DD/YYYY OCR date and returns YYYY-MM-DD, or None if invalid."""
+    from datetime import date as _date
+
+    try:
+        d1 = int(day_str)
+        m1 = int(month_str)
+        y1 = int(year_str)
+    except (TypeError, ValueError):
+        return None
+
+    year = y1 + 2000 if y1 < 100 else y1
+    if not (2015 <= year <= 2045):
+        return None
+    if not (1 <= m1 <= 12 and 1 <= d1 <= 31):
+        # Swap DD/MM <-> MM/DD only if unambiguously valid
+        if 1 <= d1 <= 12 and 1 <= m1 <= 31:
+            d1, m1 = m1, d1
+        else:
+            return None
+    try:
+        _date(year, m1, d1)
+    except ValueError:
+        return None
+    return f"{year:04d}-{m1:02d}-{d1:02d}"
+
+
 def extract_expiry_date(lines: List[OCRTextLine]) -> Tuple[Optional[str], Optional[str], Optional[float], float]:
     """
-    Scans OCR lines for expiration date patterns.
+    Scans OCR lines for valid expiration date patterns.
+    Invalid OCR artifacts (e.g. '00/00', '2000-00', '13/2027') are ignored rather than
+    reported as valid expiry dates.
     Returns: (normalized_date, raw_snippet, ocr_engine_conf, parser_conf)
     """
     for line in lines:
         text = line.text
 
         # Pattern 0: DD/MM/YYYY with keyword (e.g. 15/08/2027)
-        m = EXPIRY_PATTERNS[0].search(text)
-        if m:
-            d1, m1, y1 = m.group(1), m.group(2), m.group(3)
-            year = int(y1) if int(y1) > 100 else int(y1) + 2000
-            month = int(m1)
-            day = int(d1)
-            norm = f"{year:04d}-{month:02d}-{day:02d}"
-            return norm, m.group(0), line.confidence, 0.96
+        for m in EXPIRY_PATTERNS[0].finditer(text):
+            norm = _validate_full_date(m.group(1), m.group(2), m.group(3))
+            if norm:
+                return norm, m.group(0), line.confidence, 0.96
 
         # Pattern 1: MM/YYYY or MM-YYYY with keyword
-        m = EXPIRY_PATTERNS[1].search(text)
-        if m:
-            m1, y1 = m.group(1), m.group(2)
-            norm = normalize_date(m1, y1, is_year_first=False)
-            return norm, m.group(0), line.confidence, 0.95
+        for m in EXPIRY_PATTERNS[1].finditer(text):
+            norm = normalize_date(m.group(1), m.group(2), is_year_first=False)
+            if norm:
+                return norm, m.group(0), line.confidence, 0.95
 
         # Pattern 2: YYYY/MM with keyword
-        m = EXPIRY_PATTERNS[2].search(text)
-        if m:
-            y1, m1 = m.group(1), m.group(2)
-            norm = normalize_date(y1, m1, is_year_first=True)
-            return norm, m.group(0), line.confidence, 0.95
+        for m in EXPIRY_PATTERNS[2].finditer(text):
+            norm = normalize_date(m.group(1), m.group(2), is_year_first=True)
+            if norm:
+                return norm, m.group(0), line.confidence, 0.95
 
         # Pattern 3: MM/YY with keyword
-        m = EXPIRY_PATTERNS[3].search(text)
-        if m:
-            m1, y1 = m.group(1), m.group(2)
-            norm = normalize_date(m1, y1, is_year_first=False)
-            return norm, m.group(0), line.confidence, 0.90
+        for m in EXPIRY_PATTERNS[3].finditer(text):
+            norm = normalize_date(m.group(1), m.group(2), is_year_first=False)
+            if norm:
+                return norm, m.group(0), line.confidence, 0.90
 
     # Secondary scan: standalone dates
     for line in lines:
         text = line.text
-        m = EXPIRY_PATTERNS[4].search(text)
-        if m:
+        for m in EXPIRY_PATTERNS[4].finditer(text):
             norm = normalize_date(m.group(1), m.group(2))
-            return norm, m.group(0), line.confidence, 0.80
+            if norm:
+                return norm, m.group(0), line.confidence, 0.80
 
-        m = EXPIRY_PATTERNS[5].search(text)
-        if m:
+        for m in EXPIRY_PATTERNS[5].finditer(text):
             norm = normalize_date(m.group(1), m.group(2), is_year_first=True)
-            return norm, m.group(0), line.confidence, 0.80
+            if norm:
+                return norm, m.group(0), line.confidence, 0.80
 
-        m = EXPIRY_PATTERNS[6].search(text)
-        if m:
+        for m in EXPIRY_PATTERNS[6].finditer(text):
             norm = normalize_date(m.group(1), m.group(2))
-            return norm, m.group(0), line.confidence, 0.75
+            if norm:
+                return norm, m.group(0), line.confidence, 0.75
 
     return None, None, None, 0.0
 
 
 def extract_manufacturing_date(lines: List[OCRTextLine]) -> Tuple[Optional[str], Optional[str], Optional[float], float]:
     """
-    Scans OCR lines for manufacturing date patterns.
+    Scans OCR lines for valid manufacturing date patterns.
     """
     for line in lines:
         text = line.text
-        m = MFG_PATTERNS[0].search(text)
-        if m:
+        for m in MFG_PATTERNS[0].finditer(text):
             norm = normalize_date(m.group(1), m.group(2))
-            return norm, m.group(0), line.confidence, 0.95
+            if norm:
+                return norm, m.group(0), line.confidence, 0.95
 
-        m = MFG_PATTERNS[1].search(text)
-        if m:
+        for m in MFG_PATTERNS[1].finditer(text):
             norm = normalize_date(m.group(1), m.group(2), is_year_first=True)
-            return norm, m.group(0), line.confidence, 0.95
+            if norm:
+                return norm, m.group(0), line.confidence, 0.95
 
-        m = MFG_PATTERNS[2].search(text)
-        if m:
+        for m in MFG_PATTERNS[2].finditer(text):
             norm = normalize_date(m.group(1), m.group(2))
-            return norm, m.group(0), line.confidence, 0.90
+            if norm:
+                return norm, m.group(0), line.confidence, 0.90
 
     return None, None, None, 0.0
 

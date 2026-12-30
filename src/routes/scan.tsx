@@ -39,6 +39,7 @@ import {
   type ProductStatus,
   type ScanResponse,
 } from "@/lib/api";
+import { useModelsOverview } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/scan")({
@@ -48,7 +49,7 @@ export const Route = createFileRoute("/scan")({
       {
         name: "description",
         content:
-          "Optical packaging scanner: MobileNetV3 visual classification, EasyOCR label text extraction, and reference catalogue reconciliation.",
+          "Optical packaging scanner: MobileNetV3 visual classification, OCR label text extraction, and reference catalogue reconciliation.",
       },
     ],
   }),
@@ -195,6 +196,15 @@ function ScanPage() {
   };
 
   const result = scan.data;
+  const modelsOverview = useModelsOverview();
+  const activeRuntime = modelsOverview.data?.runtime ?? null;
+  const visionBackendLabel =
+    activeRuntime?.vision_backend === "onnxruntime"
+      ? "ONNX"
+      : activeRuntime?.vision_backend === "pytorch"
+        ? "PyTorch"
+        : null;
+  const activeOcrLabel = activeRuntime?.ocr_engine ?? "OCR";
 
   const activeCandidate = useMemo(() => {
     if (!result) return null;
@@ -370,11 +380,16 @@ function ScanPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <Check className="size-3 text-mint" />
-                        <span>MobileNetV3 Visual Analysis</span>
+                        <span>
+                          MobileNetV3{visionBackendLabel ? ` (${visionBackendLabel})` : ""} Visual
+                          Analysis
+                        </span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="size-1.5 rounded-full bg-mint animate-pulse" />
-                        <span className="text-foreground">EasyOCR Label Text Extraction</span>
+                        <span className="text-foreground">
+                          {activeOcrLabel} Label Text Extraction
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 text-muted-foreground/60">
                         <Minus className="size-3" />
@@ -495,6 +510,7 @@ function ScanPage() {
             {result && !scan.isPending && (
               <ReconciledEvidenceCanvas
                 result={result}
+                visionBackendLabel={visionBackendLabel}
                 activeCandidate={activeCandidate}
                 selectedCandidateId={selectedCandidateId}
                 userVerifiedNote={userVerifiedNote}
@@ -516,6 +532,7 @@ function ScanPage() {
 
 function ReconciledEvidenceCanvas({
   result,
+  visionBackendLabel,
   activeCandidate,
   selectedCandidateId,
   userVerifiedNote,
@@ -524,6 +541,7 @@ function ReconciledEvidenceCanvas({
   onAssess,
 }: {
   result: ScanResponse;
+  visionBackendLabel: string | null;
   activeCandidate: CandidateMatch | null;
   selectedCandidateId: string | null;
   userVerifiedNote: string | null;
@@ -738,7 +756,10 @@ function ReconciledEvidenceCanvas({
           <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-foreground select-none">
             <div className="flex items-center gap-2">
               <Eye className="size-4 text-mint" />
-              <span>Visual Packaging Classification (MobileNetV3)</span>
+              <span>
+                Visual Packaging Classification (MobileNetV3
+                {visionBackendLabel ? ` · ${visionBackendLabel}` : ""})
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs text-primary font-bold">
@@ -795,7 +816,13 @@ function ReconciledEvidenceCanvas({
           <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-foreground select-none">
             <div className="flex items-center gap-2">
               <ScanLine className="size-4 text-mint" />
-              <span>Extracted Label Text (EasyOCR)</span>
+              <span>
+                Extracted Label Text (
+                {result.ocr?.engine && result.ocr.engine !== "unavailable"
+                  ? result.ocr.engine
+                  : "OCR"}
+                )
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <span
@@ -823,7 +850,7 @@ function ReconciledEvidenceCanvas({
               <div>
                 <span className="text-muted-foreground font-sans">Expiry Date: </span>
                 <strong className="text-foreground">
-                  {result.ocr?.fields.expiry_date?.value || "Not found on packaging"}
+                  {result.ocr?.fields.expiry_date?.value || "Not found / unverified"}
                 </strong>
               </div>
             </div>

@@ -56,6 +56,13 @@ export function ModelsPage() {
               />
               <span className="text-foreground font-semibold break-all">
                 {models.data.vision.architecture ?? "Vision unavailable"}
+                {models.data.runtime?.vision_backend
+                  ? ` (${models.data.runtime.vision_backend})`
+                  : ""}
+              </span>
+              <span>•</span>
+              <span className="text-foreground font-semibold break-all">
+                {models.data.runtime?.ocr_engine ?? "OCR unavailable"}
               </span>
               <span>•</span>
               <span className="text-foreground font-semibold break-all">
@@ -125,6 +132,8 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
     storage_risk: risk,
     independent_verification: ivRaw,
     multimodal_evaluation: mm,
+    multimodal_evaluation_tesseract: mmTess,
+    runtime,
   } = data;
   const iv = (ivRaw ?? null) as SavedVerification | null;
   const integrityStatus = vision.test_metrics.integrity_status;
@@ -145,6 +154,8 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
   const topRiskFeatureEntry = Object.entries(risk.feature_importances)[0];
   const mmOcr = mm?.ocr_retrieval_ingredient_level;
   const mmFusion = mm?.end_to_end_fusion_api_scan;
+  const mmTessOcr = mmTess?.ocr_retrieval_ingredient_level;
+  const mmTessFusion = mmTess?.end_to_end_fusion_api_scan;
 
   return (
     <div className="space-y-10">
@@ -277,10 +288,10 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                 </div>
                 <div>
                   <h2 className="font-head text-base font-bold text-foreground">
-                    Multimodal Pipeline
+                    Multimodal Research Benchmark
                   </h2>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    Live POST /api/scan (CV + EasyOCR + FTS5)
+                    PyTorch + EasyOCR 1.7.2 + FTS5 (not Render OCR)
                   </span>
                 </div>
               </div>
@@ -595,7 +606,7 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
               {mmFusion && (
                 <tr className="bg-mint/5">
                   <td className="py-3 px-3 font-sans font-semibold text-forest dark:text-mint">
-                    POST /api/scan (Regression Audit)
+                    Research: PyTorch + EasyOCR 1.7.2
                   </td>
                   <td className="py-3 px-3 text-muted-foreground tnum">
                     n={mm?.sample_count ?? "—"}
@@ -620,16 +631,69 @@ function ModelsContent({ data }: { data: ModelsOverview }) {
                   <td className="py-3 px-3 font-sans text-foreground">
                     Reused regression audit (NOT independent post-dev validation). Audited exact:{" "}
                     {mmFusion.identified_exact_correct_physical ?? 0}/
-                    {mmFusion.identified_exact_audited_count ?? 0}; ingredient-only partial:{" "}
+                    {mmFusion.identified_exact_audited_count ?? 0}; unaudited:{" "}
+                    {mmFusion.identified_exact_unaudited_count ?? 0}; ingredient-only partial:{" "}
                     {mmFusion.partial_match_ingredient_only_count ?? 0}; quality-gate skipped:{" "}
                     {mmFusion.quality_gate_rejected_count ?? 0}; wrong IDs:{" "}
                     {mmFusion.identified_wrong_ingredient ?? 0}.
                   </td>
                 </tr>
               )}
+              {mmTessFusion && (
+                <tr className="bg-sky-50/70 dark:bg-sky-950/20">
+                  <td className="py-3 px-3 font-sans font-semibold text-sky-900 dark:text-sky-300">
+                    Production: ONNX + {mmTess?.runtime?.ocr_engine ?? "Tesseract"}
+                  </td>
+                  <td className="py-3 px-3 text-muted-foreground tnum">
+                    n={mmTess?.sample_count ?? "—"}
+                  </td>
+                  <td className="py-3 px-3 font-bold text-sky-900 dark:text-sky-300 tnum">
+                    {mmTessFusion.identified_precision_exact_product_audited != null
+                      ? `${formatPercent(mmTessFusion.identified_precision_exact_product_audited, 1)} exact`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 text-foreground tnum">
+                    {mmTessFusion.prediction_coverage_id_plus_likely != null
+                      ? `${formatPercent(mmTessFusion.prediction_coverage_id_plus_likely, 1)} cov`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 text-muted-foreground tnum">
+                    {mmTessFusion.abstention_rate != null
+                      ? `${formatPercent(mmTessFusion.abstention_rate, 1)} abst`
+                      : "—"}
+                  </td>
+                  <td className="py-3 px-3 font-sans text-foreground">
+                    Separate production regression audit (Render Free / slim runtime). OCR Top-1:{" "}
+                    {mmTessOcr?.top1_ingredient_recall != null
+                      ? formatPercent(mmTessOcr.top1_ingredient_recall, 1)
+                      : "—"}
+                    ; audited exact: {mmTessFusion.identified_exact_correct_physical ?? 0}/
+                    {mmTessFusion.identified_exact_audited_count ?? 0}; unaudited:{" "}
+                    {mmTessFusion.identified_exact_unaudited_count ?? 0}; wrong IDs:{" "}
+                    {mmTessFusion.identified_wrong_ingredient ?? 0}; mean latency:{" "}
+                    {mmTessFusion.mean_wall_latency_ms != null
+                      ? `${fmtNum(mmTessFusion.mean_wall_latency_ms, 0)} ms`
+                      : "—"}
+                    .
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
+
+        {/* Side-by-side active runtime attribution */}
+        {runtime && (
+          <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+            <span>
+              Active backend runtime:{" "}
+              <strong className="text-foreground">{runtime.vision_backend}</strong> +{" "}
+              <strong className="text-foreground">{runtime.ocr_engine}</strong> (
+              {runtime.inference_mode}, max concurrency {runtime.max_concurrency})
+            </span>
+            <span>Benchmarks are strictly separated by engine — never transferred.</span>
+          </div>
+        )}
       </div>
 
       {/* =========================================================================

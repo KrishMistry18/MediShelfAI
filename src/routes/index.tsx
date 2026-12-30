@@ -49,7 +49,7 @@ const WORKFLOW_STEPS = [
     step: "02",
     name: "Recognize",
     description:
-      "MobileNetV3-Small analyses the package and EasyOCR extracts printed label information.",
+      "MobileNetV3-Small analyses the package and optical character recognition (OCR) extracts printed label information.",
     icon: ScanLine,
   },
   {

@@ -235,8 +235,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>Multi-Source Intelligence</span>
             </div>
             <p className="text-[11px] leading-relaxed text-[#A3B8B0]">
-              MobileNetV3 packaging vision + EasyOCR label parsing + dual-track storage compliance
-              engine.
+              {models.data?.runtime
+                ? `MobileNetV3 (${models.data.runtime.vision_backend === "onnxruntime" ? "ONNX" : "PyTorch"}) + ${models.data.runtime.ocr_engine} + dual-track storage compliance engine.`
+                : "MobileNetV3 packaging vision + OCR label parsing + dual-track storage compliance engine."}
             </p>
           </div>
         </div>
