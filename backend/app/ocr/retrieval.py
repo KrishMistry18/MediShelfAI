@@ -79,6 +79,47 @@ DRUG_SYNONYMS = {
 }
 
 
+VERIFIED_KNOWLEDGE_DB_SHA256 = "da90287e76fead7ae66020b2e9536648d4af0de9021921d067d3f8dfc0ff1f82"
+
+
+def ensure_knowledge_db(db_path: Path) -> Path:
+    """
+    Guarantees db_path exists on disk. On a clean checkout, prefers decompressing
+    the committed byte-for-byte verified medicine_knowledge.db.gz archive (checking
+    its SHA-256) before falling back to rebuilding from normalized_medicine_index.json.
+    """
+    if db_path.exists():
+        return db_path
+
+    gz_path = db_path.with_suffix(".db.gz")
+    if gz_path.exists():
+        import gzip
+        import hashlib
+        import os
+
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = db_path.with_name(f".{db_path.name}.{os.getpid()}.tmp")
+        digest = hashlib.sha256()
+        with gzip.open(gz_path, "rb") as src, tmp_path.open("wb") as dst:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                digest.update(chunk)
+                dst.write(chunk)
+        actual_sha = digest.hexdigest()
+        if db_path.name == "medicine_knowledge.db" and actual_sha != VERIFIED_KNOWLEDGE_DB_SHA256:
+            tmp_path.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"Decompressed knowledge DB SHA-256 mismatch: expected {VERIFIED_KNOWLEDGE_DB_SHA256}, got {actual_sha}"
+            )
+        tmp_path.replace(db_path)
+        logger.info("Decompressed verified knowledge base %s -> %s (sha256=%s...)", gz_path, db_path, actual_sha[:16])
+        return db_path
+
+    from ml.data_ingestion.build_index import build_knowledge_base_db
+    logger.info("Knowledge base SQLite DB and archive not found. Auto-building from normalized index...")
+    build_knowledge_base_db(output_db_path=db_path)
+    return db_path
+
+
 class KnowledgeBaseRetriever:
     """
     Sub-millisecond local medicine retriever operating against SQLite FTS5 master database.
@@ -89,10 +130,7 @@ class KnowledgeBaseRetriever:
         self.db_path = db_path or (base_dir / "data" / "medicines" / "medicine_knowledge.db")
 
     def _get_connection(self) -> sqlite3.Connection:
-        if not self.db_path.exists():
-            from ml.data_ingestion.build_index import build_knowledge_base_db
-            logger.info("Knowledge base SQLite DB not found. Auto-building from normalized index...")
-            build_knowledge_base_db(output_db_path=self.db_path)
+        ensure_knowledge_db(self.db_path)
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn

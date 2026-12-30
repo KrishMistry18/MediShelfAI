@@ -18,7 +18,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.medicine import Medicine
-from app.ocr.retrieval import get_retriever
+from app.ocr.retrieval import ensure_knowledge_db, get_retriever
 from app.schemas.medicine import MedicineResponse
 
 logger = logging.getLogger("medishelf.services.medicine")
@@ -34,6 +34,7 @@ class MedicineResolutionService:
     def __init__(self):
         base_dir = Path(__file__).resolve().parent.parent.parent.parent
         self.kb_db_path = base_dir / "data" / "medicines" / "medicine_knowledge.db"
+        ensure_knowledge_db(self.kb_db_path)
 
     def _convert_kb_row_to_response(self, rec: Dict[str, Any]) -> MedicineResponse:
         """Converts an open-world master knowledge row into a normalized MedicineResponse schema."""

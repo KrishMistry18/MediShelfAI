@@ -36,9 +36,11 @@ COPY ml ./ml
 COPY data ./data
 COPY tools ./tools
 
-# Pre-seed application database and validate knowledge base
+# Unpack the committed, verified knowledge base archive and verify provenance + artifacts
+RUN python tools/unpack_knowledge_db.py --remove-archive
+
+# Pre-seed application database from curated monographs
 RUN python -c "from app.database.session import engine, SessionLocal; from app.database.base import Base; from app.database.seed import seed_medicines; Base.metadata.create_all(bind=engine); db = SessionLocal(); seed_medicines(db); db.close()"
-RUN python -c "import sqlite3; conn = sqlite3.connect('data/medicines/medicine_knowledge.db'); count = conn.execute('SELECT COUNT(*) FROM medicines_master').fetchone()[0]; print(f'Verified {count} records in knowledge base'); assert count >= 27000"
 
 EXPOSE 8000
 

@@ -43,7 +43,8 @@ venv/
 env/
 ENV/
 
-# Generated SQLite database (recreated and reseeded from data/medicines/medicines.csv)
+# Generated SQLite databases (raw .db files stay untracked; the verified compressed
+# knowledge base archive data/medicines/medicine_knowledge.db.gz is committed instead)
 *.db
 *.db-shm
 *.db-wal
@@ -51,6 +52,7 @@ ENV/
 *.sqlite-shm
 *.sqlite-wal
 *.sqlite3
+!data/medicines/medicine_knowledge.db.gz
 
 # Environment variables — keep the committed .env.example templates
 .env

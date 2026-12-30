@@ -404,6 +404,12 @@ def get_all_known_ingredients() -> set:
     ingredients = {ing.lower().strip() for ing in KNOWN_ACTIVE_INGREDIENTS}
 
     db_path = Path(__file__).resolve().parent.parent.parent.parent / "data" / "medicines" / "medicine_knowledge.db"
+    if not db_path.exists():
+        try:
+            from app.ocr.retrieval import ensure_knowledge_db
+            ensure_knowledge_db(db_path)
+        except Exception:
+            pass
     if db_path.exists():
         try:
             conn = sqlite3.connect(db_path)
