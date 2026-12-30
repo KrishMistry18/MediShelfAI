@@ -95,13 +95,21 @@ class OCRExtractor:
         import pytesseract
         from pytesseract import Output
 
-        pil_proc = Image.fromarray(processed_rgb)
+        # Pass single-channel grayscale bounded to 1024px for ~3x faster CPU OCR on low-vCPU hosts.
+        pil_gray = Image.fromarray(processed_rgb).convert("L")
+        if max(pil_gray.size) > 1024:
+            pil_gray.thumbnail((1024, 1024), Image.Resampling.BILINEAR)
+
+        # Tesseract obeys OMP_THREAD_LIMIT (not OMP_NUM_THREADS); pinning to 1 eliminates
+        # multi-thread thrashing and memory spikes on Render Free (0.1 vCPU / 512 MiB).
+        tess_timeout = int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "45"))
+        os.environ["OMP_THREAD_LIMIT"] = "1"
         data = pytesseract.image_to_data(
-            pil_proc,
+            pil_gray,
             lang="eng",
-            config="--oem 1 --psm 6",
+            config="--oem 1 --psm 3",
             output_type=Output.DICT,
-            timeout=20,
+            timeout=tess_timeout,
         )
 
         # Group recognized words back into physical text lines preserving bounding boxes & confidences.
