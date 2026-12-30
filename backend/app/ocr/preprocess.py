@@ -5,27 +5,33 @@ from PIL import Image
 
 from app.ocr.schemas import ImageQualityAssessment
 
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
 # Quality Thresholds
 MIN_RESOLUTION = 64
 BLUR_THRESHOLD = 45.0  # Variance of Laplacian below this indicates excessive blur
 DARKNESS_THRESHOLD = 38.0  # Mean grayscale brightness below this indicates underexposure
 BRIGHTNESS_THRESHOLD = 238.0  # Mean grayscale brightness above this indicates overexposure
-MAX_OCR_DIMENSION = 1280  # Rescale images larger than this to optimize CPU OCR latency
+MAX_OCR_DIMENSION = 1280  # Rescale images larger than this to optimize CPU OCR latency & memory
 
 
 def assess_image_quality(image: Union[Image.Image, np.ndarray]) -> ImageQualityAssessment:
     """
     Evaluates image clarity, resolution, exposure, and blur before running OCR.
-    Provides clear, actionable guidance if the image is degraded.
+    Reports original resolution while downscaling oversized inputs before allocating
+    OpenCV buffers to stay within strict container memory budgets.
     """
     if isinstance(image, Image.Image):
-        # Convert PIL to OpenCV BGR
+        w, h = image.size
         pil_rgb = image.convert("RGB")
+        if max(w, h) > MAX_OCR_DIMENSION:
+            pil_rgb = pil_rgb.copy()
+            pil_rgb.thumbnail((MAX_OCR_DIMENSION, MAX_OCR_DIMENSION), Image.Resampling.BILINEAR)
         cv_img = cv2.cvtColor(np.array(pil_rgb), cv2.COLOR_RGB2BGR)
     else:
         cv_img = image
+        h, w = cv_img.shape[:2]
 
-    h, w = cv_img.shape[:2]
     gray = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
 
     # 1. Blur Detection using Laplacian Variance

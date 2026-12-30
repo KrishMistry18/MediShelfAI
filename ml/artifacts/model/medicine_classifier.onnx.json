@@ -1,0 +1,47 @@
+{
+  "model_name": "MediShelf MobileNetV3-Small (ONNX Export)",
+  "architecture": "mobilenet_v3_small",
+  "source_checkpoint_path": "ml/artifacts/model/medicine_classifier.pt",
+  "source_checkpoint_sha256": "8d7df5ded42f3e55bab947bcd685e77aa797cef5d53be2a98df1f0bb4115194d",
+  "onnx_path": "ml/artifacts/model/medicine_classifier.onnx",
+  "onnx_sha256": "32f9ebfde37db527bf5660b8766afb6a65a57dca94ecc46dd32e647b6cf578f7",
+  "onnx_size_bytes": 6611530,
+  "opset_version": 17,
+  "class_names": [
+    "amoxicillin_500mg_capsule",
+    "atorvastatin_20mg_tablet",
+    "cetirizine_10mg_tablet",
+    "ciprofloxacin_500mg_tablet",
+    "humulin_r_100u_vial",
+    "ibuprofen_400mg_tablet",
+    "losartan_50mg_tablet",
+    "metformin_500mg_tablet",
+    "omeprazole_20mg_capsule",
+    "paracetamol_500mg_tablet"
+  ],
+  "image_size": 224,
+  "confidence_threshold": 0.6,
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "equivalence_verification": {
+    "dataset_split": "ml/datasets/test",
+    "sample_count": 50,
+    "max_abs_probability_diff": 1.511e-05,
+    "top1_agreement": "50/50",
+    "top3_agreement": "50/50",
+    "onnx_test_top1_hits": 22,
+    "onnx_test_top1_accuracy": 0.44,
+    "onnx_test_top3_hits": 34,
+    "onnx_test_top3_accuracy": 0.68
+  }
+}

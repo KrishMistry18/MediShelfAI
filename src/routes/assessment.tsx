@@ -560,7 +560,7 @@ function AssessmentPage() {
                   <span
                     className={cn(hasQuantLimits && !isColdChain ? "text-primary font-bold" : "")}
                   >
-                    {!hasQuantLimits ? "20°C" : !isColdChain ? "20°C–25°C (CRT)" : "25°C"}
+                    {!hasQuantLimits ? "25°C" : !isColdChain ? "20°C–25°C (CRT)" : "25°C"}
                   </span>
                   <span>40°C</span>
                   <span>50°C</span>

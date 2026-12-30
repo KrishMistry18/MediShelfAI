@@ -1,10 +1,14 @@
+import gc
 import io
 import json
 import logging
+import os
+import threading
 from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 from sqlalchemy.orm import Session
 
@@ -32,6 +36,8 @@ router = APIRouter(prefix="/scan", tags=["Computer Vision & OCR Scan"])
 
 MAX_UPLOAD_SIZE = 15 * 1024 * 1024
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/bmp"}
+SCAN_MAX_CONCURRENCY = max(1, int(os.getenv("SCAN_MAX_CONCURRENCY", "1")))
+_scan_semaphore = threading.BoundedSemaphore(SCAN_MAX_CONCURRENCY)
 
 
 @router.post(
@@ -69,67 +75,99 @@ async def scan_medicine(
             detail=f"Image size ({len(image_bytes)} bytes) exceeds the 15 MB limit.",
         )
 
-    # 3. Perform Computer Vision inference
-    try:
-        classifier = get_classifier()
-        cv_result = classifier.predict(
-            image_input=image_bytes,
-            top_k=3,
-            threshold=threshold,
-        )
-    except ValueError as val_err:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Image validation failed: {str(val_err)}",
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference error: {str(exc)}",
-        )
+    # 3–5. Serialize heavy CV + OCR work across threads/event loops to bound transient memory.
+    def _run_cv_and_ocr():
+        with _scan_semaphore:
+            try:
+                classifier = get_classifier()
+                _cv_result = classifier.predict(
+                    image_input=image_bytes,
+                    top_k=3,
+                    threshold=threshold,
+                )
+            except ValueError as val_err:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Image validation failed: {str(val_err)}",
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Inference error: {str(exc)}",
+                )
 
-    # 4. Assess capture quality.
-    #
-    # Quality is measured here rather than inside the OCR call so that an unavailable
-    # OCR engine is never reported to the user as a bad photo. The two failures need
-    # different remedies: reshoot the image vs. install the EasyOCR weights.
-    try:
-        quality = assess_image_quality(Image.open(io.BytesIO(image_bytes)))
-    except Exception as quality_err:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Could not read image for quality assessment: {quality_err}",
-        )
+            try:
+                with Image.open(io.BytesIO(image_bytes)) as raw_im:
+                    try:
+                        raw_im.draft("RGB", (1280, 1280))
+                    except Exception:
+                        pass
+                    _quality = assess_image_quality(raw_im)
+            except Exception as quality_err:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Could not read image for quality assessment: {quality_err}",
+                )
 
-    # 5. Genuine OCR extraction & structured parsing.
-    #
-    # OCR is optional infrastructure: the EasyOCR weights are a separate ~100 MB
-    # download. When they are missing the scan still returns CV recognition and
-    # monograph data, and ocr_status tells the client why the text evidence is empty.
-    raw_text = ""
-    lines: List[OCRTextLine] = []
-    structured_fields = StructuredFields()
-    candidate_matches: List[CandidateMatch] = []
-    ocr_latency_ms = 0.0
-    ocr_status = "completed"
-    ocr_error: Optional[str] = None
-    extracted_ings: List[str] = []
-    rel_type: Optional[str] = None
+            _raw_text = ""
+            _lines: List[OCRTextLine] = []
+            _structured_fields = StructuredFields()
+            _candidate_matches: List[CandidateMatch] = []
+            _ocr_latency_ms = 0.0
+            _ocr_status = "completed"
+            _ocr_engine_name = "unavailable"
+            _ocr_error: Optional[str] = None
+            _extracted_ings: List[str] = []
+            _rel_type: Optional[str] = None
 
-    if not quality.is_acceptable:
-        # Skip the expensive CPU OCR pass on an image we already know is unusable.
-        ocr_status = "skipped_low_quality"
-    else:
-        try:
-            extractor = get_ocr_extractor()
-            raw_text, lines, _ocr_quality, ocr_latency_ms = extractor.extract_text(image_bytes)
-            structured_fields, candidate_matches = parse_structured_fields(lines, db)
-            extracted_ings = extract_active_ingredients(lines)
-            rel_type = extract_release_type(lines)
-        except Exception as ocr_err:
-            ocr_status = "unavailable"
-            ocr_error = str(ocr_err)
-            logger.warning("OCR stage unavailable, continuing with CV-only evidence: %s", ocr_err)
+            if not _quality.is_acceptable:
+                _ocr_status = "skipped_low_quality"
+            else:
+                try:
+                    extractor = get_ocr_extractor()
+                    _ocr_engine_name = extractor.engine_name
+                    _raw_text, _lines, _ocr_quality, _ocr_latency_ms = extractor.extract_text(image_bytes)
+                    _structured_fields, _candidate_matches = parse_structured_fields(_lines, db)
+                    _extracted_ings = extract_active_ingredients(_lines)
+                    _rel_type = extract_release_type(_lines)
+                except Exception as ocr_err:
+                    _ocr_status = "unavailable"
+                    _ocr_engine_name = "unavailable"
+                    _ocr_error = str(ocr_err)
+                    logger.warning("OCR stage unavailable, continuing with CV-only evidence: %s", ocr_err)
+                finally:
+                    if os.getenv("INFERENCE_BACKEND", "").lower() == "onnx" or os.getenv("OCR_ENGINE", "").lower() == "tesseract":
+                        gc.collect()
+
+            return (
+                _cv_result,
+                _quality,
+                _raw_text,
+                _lines,
+                _structured_fields,
+                _candidate_matches,
+                _ocr_latency_ms,
+                _ocr_status,
+                _ocr_engine_name,
+                _ocr_error,
+                _extracted_ings,
+                _rel_type,
+            )
+
+    (
+        cv_result,
+        quality,
+        raw_text,
+        lines,
+        structured_fields,
+        candidate_matches,
+        ocr_latency_ms,
+        ocr_status,
+        ocr_engine_name,
+        ocr_error,
+        extracted_ings,
+        rel_type,
+    ) = await run_in_threadpool(_run_cv_and_ocr)
 
     # 6. Format top-k predictions with database lookup
     predictions = []
@@ -544,7 +582,7 @@ async def scan_medicine(
         ocr=OCRSummary(
             raw_text=raw_text,
             fields=structured_fields,
-            engine="EasyOCR 1.7.2" if ocr_status == "completed" else "unavailable",
+            engine=ocr_engine_name if ocr_status == "completed" else "unavailable",
             candidate_matches=candidate_matches[:5],
             status=ocr_status,
             error=ocr_error,

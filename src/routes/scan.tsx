@@ -948,7 +948,7 @@ function ReconciledEvidenceCanvas({
                   <strong className="text-foreground text-sm font-semibold block mt-0.5 font-mono">
                     {storage.min_temperature != null && storage.max_temperature != null
                       ? `${storage.min_temperature}°C to ${storage.max_temperature}°C`
-                      : "Not specified"}
+                      : "Not quantified in source"}
                   </strong>
                 </div>
 

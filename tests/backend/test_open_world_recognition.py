@@ -303,3 +303,46 @@ def test_azithromycin_recognition_with_cv_mismatch():
     # and CV predicts a different class, the fusion assessment identifies the divergence
     assert assessment.identification_status == "DIVERGENT"
     assert assessment.ocr_match == "Azithromycin 250mg Tablets"
+
+
+def test_rxnorm_missing_storage_bounds_never_fabricate_defaults():
+    """RxNorm concepts (including insulin lispro RXN-1926331) must preserve NULL storage bounds."""
+    resp = client.get("/api/medicines/RXN-1926331")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["medicine_id"] == "RXN-1926331"
+    assert data["source"] == "NLM RxNorm"
+    assert data["storage_min_temperature"] is None
+    assert data["storage_max_temperature"] is None
+    assert data["storage_min_humidity"] is None
+    assert data["storage_max_humidity"] is None
+
+    # List/search endpoint must preserve NULL bounds on RxNorm insulin hits
+    list_resp = client.get("/api/medicines?search=insulin&page=1&page_size=25")
+    assert list_resp.status_code == 200
+    rxn_items = [item for item in list_resp.json()["items"] if item["source"] == "NLM RxNorm"]
+    assert len(rxn_items) > 0
+    for item in rxn_items:
+        assert item["storage_min_temperature"] is None
+        assert item["storage_max_temperature"] is None
+
+    # Storage assessment must return INSUFFICIENT_DATA, never default 20-25 C compliance
+    assess = client.post(
+        "/api/v1/storage-risk/predict",
+        json={"medicine_id": "RXN-1926331", "current_temperature": 22.0, "excursion_duration_hours": 1.0},
+    )
+    assert assess.status_code == 200
+    body = assess.json()
+    assert body["storage_requirements"]["has_quantified_temperature"] is False
+    assert body["storage_requirements"]["min_temperature"] is None
+    assert body["storage_requirements"]["max_temperature"] is None
+    assert body["deterministic_compliance"]["status"] == "INSUFFICIENT_DATA"
+    assert body["deterministic_compliance"]["is_compliant"] is None
+    assert body["ml_risk"]["is_available"] is False
+
+    # Legitimate DailyMed monograph storage bounds must remain preserved
+    med = client.get("/api/medicines/MED-014")
+    assert med.status_code == 200
+    med_data = med.json()
+    assert med_data["storage_min_temperature"] == 2.0
+    assert med_data["storage_max_temperature"] == 8.0

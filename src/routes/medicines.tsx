@@ -252,9 +252,10 @@ function MedicinesPage() {
                   </thead>
                   <tbody className="divide-y divide-border/60 text-xs">
                     {items.map((medicine) => {
-                      const coldChain =
-                        medicine.storage_max_temperature !== null &&
-                        medicine.storage_max_temperature <= 8;
+                      const hasStorageBounds =
+                        medicine.storage_min_temperature !== null &&
+                        medicine.storage_max_temperature !== null;
+                      const coldChain = hasStorageBounds && medicine.storage_max_temperature! <= 8;
                       const scannable = Boolean(
                         medicine.image_class && recognisableClasses.has(medicine.image_class),
                       );
@@ -302,16 +303,23 @@ function MedicinesPage() {
                             <span
                               className={cn(
                                 "font-mono text-xs font-bold block tnum",
-                                coldChain ? "text-sky-800 dark:text-sky-300" : "text-primary",
+                                !hasStorageBounds
+                                  ? "text-muted-foreground font-medium"
+                                  : coldChain
+                                    ? "text-sky-800 dark:text-sky-300"
+                                    : "text-primary",
                               )}
                             >
-                              {medicine.storage_min_temperature !== null &&
-                              medicine.storage_max_temperature !== null
+                              {hasStorageBounds
                                 ? `${medicine.storage_min_temperature}°C to ${medicine.storage_max_temperature}°C`
-                                : "20°C to 25°C (USP CRT)"}
+                                : "Not quantified in source"}
                             </span>
                             <span className="text-[10px] text-muted-foreground">
-                              {coldChain ? "Protect from freezing" : "Excursions: 15–30°C"}
+                              {!hasStorageBounds
+                                ? "Verify official product labelling"
+                                : coldChain
+                                  ? "Protect from freezing"
+                                  : "Documented monograph range"}
                             </span>
                           </td>
 
@@ -415,8 +423,9 @@ function MedicineDetailModal({
   onClose: () => void;
   onAssess: (id: string) => void;
 }) {
-  const coldChain =
-    medicine.storage_max_temperature !== null && medicine.storage_max_temperature <= 8;
+  const hasStorageBounds =
+    medicine.storage_min_temperature !== null && medicine.storage_max_temperature !== null;
+  const coldChain = hasStorageBounds && medicine.storage_max_temperature! <= 8;
 
   // Escape listener
   useEffect(() => {
@@ -491,21 +500,33 @@ function MedicineDetailModal({
               </div>
               <div className="rounded-lg border border-border bg-background p-2.5">
                 <span className="text-[10px] text-muted-foreground block">Permitted Range</span>
-                <strong className="text-primary font-bold tnum">
-                  {medicine.storage_min_temperature !== null &&
-                  medicine.storage_max_temperature !== null
+                <strong
+                  className={cn(
+                    "font-bold tnum",
+                    hasStorageBounds ? "text-primary" : "text-muted-foreground font-medium",
+                  )}
+                >
+                  {hasStorageBounds
                     ? `${medicine.storage_min_temperature}°C to ${medicine.storage_max_temperature}°C`
-                    : "20°C to 25°C (USP CRT)"}
+                    : "Not quantified in source"}
                 </strong>
               </div>
               <div className="rounded-lg border border-border bg-background p-2.5">
                 <span className="text-[10px] text-muted-foreground block">Cold Chain</span>
                 <strong
                   className={
-                    coldChain ? "text-sky-800 dark:text-sky-300 font-bold" : "text-foreground"
+                    !hasStorageBounds
+                      ? "text-muted-foreground font-medium"
+                      : coldChain
+                        ? "text-sky-800 dark:text-sky-300 font-bold"
+                        : "text-foreground"
                   }
                 >
-                  {coldChain ? "Yes (2°C–8°C)" : "No (Ambient)"}
+                  {!hasStorageBounds
+                    ? "Not specified in source"
+                    : coldChain
+                      ? "Yes (2°C–8°C)"
+                      : "No (Ambient)"}
                 </strong>
               </div>
               <div className="rounded-lg border border-border bg-background p-2.5">
@@ -523,10 +544,9 @@ function MedicineDetailModal({
               Documented Storage Guidelines
             </span>
             <p className="text-xs text-foreground leading-relaxed">
-              {medicine.storage_min_temperature !== null &&
-              medicine.storage_max_temperature !== null
+              {hasStorageBounds
                 ? `Store between ${medicine.storage_min_temperature}°C and ${medicine.storage_max_temperature}°C. Maintain temperature monitoring and protect from excessive humidity.`
-                : "Store at USP Controlled Room Temperature (20°C to 25°C). Excursions permitted between 15°C and 30°C. Protect from excessive moisture."}
+                : `No quantitative storage temperature limits are documented in ${medicine.source} for this record. Verify official product labelling or consult a pharmacist.`}
             </p>
             {coldChain && (
               <p className="text-xs text-destructive font-semibold pt-1">
